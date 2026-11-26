@@ -24,6 +24,7 @@ export default function App() {
   const [user, setUser] = useState<any>(() =>
     JSON.parse(localStorage.getItem("eh_user") || "null"),
   );
+  const [signupRole, setSignupRole] = useState<SignupValues["role"]>("CUSTOMER");
   const [page, setPage] = useState(() =>
     new URLSearchParams(window.location.search).has("ref") &&
     !localStorage.getItem("eh_token")
@@ -115,23 +116,31 @@ export default function App() {
       <AppNavigation user={user} onLogout={logout} onPage={setPage} />
       {page === "home" && (
         <HomePage
+          user={user}
+          onSignup={(role) => {
+            if (!user) {
+              setSignupRole(role);
+              setPage("signup");
+            } else if (role === "CUSTOMER") {
+              setPage(
+                ["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user.role)
+                  ? "event-request"
+                  : "providers",
+              );
+            } else if (user.role === "CUSTOMER") {
+              setPage("become-provider");
+            } else if (["PROVIDER", "CUSTOMER_PROVIDER"].includes(user.role)) {
+              setPage("provider");
+            } else {
+              setSignupRole(role);
+              setPage("signup");
+            }
+          }}
+          onLogin={() => setPage("login")}
           onBrowse={() => {
             setMarketplaceSearch({ query: "", service: "" });
             setPage("providers");
           }}
-          onSearch={({ service, location }) => {
-            setMarketplaceSearch({ query: location, service });
-            setPage("providers");
-          }}
-          onSignup={() =>
-            setPage(
-              !user
-                ? "signup"
-                : ["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user.role)
-                  ? "event-request"
-                  : "providers",
-            )
-          }
           onHelp={() => setPage("help")}
           onAbout={() => setPage("about")}
         />
@@ -250,7 +259,11 @@ export default function App() {
         />
       )}
       {page === "signup" && (
-        <SignupPage onSignup={signup} onLogin={() => setPage("login")} />
+        <SignupPage
+          initialRole={signupRole}
+          onSignup={signup}
+          onLogin={() => setPage("login")}
+        />
       )}
       {page === "profile" && user && (
         <ProfilePage onLoad={loadProfile} onSave={saveProfile} />
