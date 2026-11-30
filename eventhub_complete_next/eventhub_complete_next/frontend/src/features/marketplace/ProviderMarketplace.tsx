@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Button,
   Dialog,
@@ -9,6 +9,131 @@ import {
 } from "@mui/material";
 import { api } from "../../api/client";
 import { indiaLocations, indianStates } from "../../indiaLocations";
+import ImageLightboxTile from "../../components/ImageLightboxTile";
+import { getProviderServicePincodes } from "./providerPincodes";
+
+const cityAliases: Record<string, string> = {
+  bangalore: "bengaluru",
+  "bangalore north": "bengaluru",
+  bengaluru: "bengaluru",
+  hazaribag: "hazaribagh",
+  hazaribagh: "hazaribagh",
+};
+
+const defaultPortfolioImages = [
+  { src: "/images/gallery-inspiration-florals.svg", label: "Floral event styling inspiration" },
+  { src: "/images/gallery-inspiration-stage.svg", label: "Celebration stage inspiration" },
+  { src: "/images/gallery-inspiration-celebration.svg", label: "Celebration detail inspiration" },
+];
+
+function normalizeCity(cityName: string) {
+  const normalized = cityName.trim().toLowerCase();
+  return cityAliases[normalized] || normalized;
+}
+
+function sameCity(first: string, second: string) {
+  return normalizeCity(first) === normalizeCity(second);
+}
+
+function ProviderCardGallery({
+  providerId,
+  providerName,
+  imageCount,
+}: {
+  providerId: number;
+  providerName: string;
+  imageCount: number;
+}) {
+  const galleryRef = useRef<HTMLDivElement>(null);
+  const [images, setImages] = useState<{ id: number; file_name: string; image_data: string }[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (imageCount <= 0 || !galleryRef.current) return;
+    const element = galleryRef.current;
+    let active = true;
+    let requested = false;
+    const loadImages = () => {
+      if (requested) return;
+      requested = true;
+      setLoading(true);
+      api(`/providers/${providerId}/portfolio-images`)
+        .then((result) => {
+          if (active) setImages(result.images);
+        })
+        .catch((cause: unknown) => {
+          if (active) {
+            setError(cause instanceof Error ? cause.message : "Unable to load provider work photos.");
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+
+    if (typeof IntersectionObserver === "undefined") {
+      loadImages();
+      return () => {
+        active = false;
+      };
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadImages();
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(element);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [imageCount, providerId]);
+
+  return (
+    <div
+      className="provider-card-gallery"
+      ref={galleryRef}
+      aria-label={`${providerName} work samples`}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <strong>Work samples</strong>
+      {imageCount > 0 ? (
+        loading ? (
+          <span role="status">Loading {imageCount} work photos...</span>
+        ) : error ? (
+          <span role="alert" className="provider-card-gallery-error">{error}</span>
+        ) : images.length > 0 ? (
+          <div className="provider-card-gallery-grid">
+            {images.map((image) => (
+              <ImageLightboxTile
+                key={image.id}
+                src={image.image_data}
+                alt={`${providerName}: ${image.file_name}`}
+              />
+            ))}
+          </div>
+        ) : (
+          <span>No work photos uploaded yet.</span>
+        )
+      ) : (
+        <>
+          <span className="provider-card-gallery-note">EventHub examples for inspiration</span>
+          <div className="provider-card-gallery-grid">
+            {defaultPortfolioImages.map((image) => (
+              <ImageLightboxTile key={image.src} src={image.src} alt={image.label} />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 type ProviderMarketplaceProps = {
   user: any;
@@ -49,13 +174,28 @@ export default function ProviderMarketplace({
   }
 
   useEffect(() => {
-    api("/providers")
-      .then(setRows)
-      .catch((cause: any) =>
-        setError(cause.message || "Unable to load service providers."),
-      )
-      .finally(() => setLoading(false));
-  }, []);
+    let active = true;
+    setLoading(true);
+    setError("");
+    const location = new URLSearchParams();
+    if (state) {
+      location.set("state", state);
+    }
+    const queryString = location.toString();
+    api(queryString ? `/providers?${queryString}` : "/providers")
+      .then((providers: any[]) => {
+        if (active) setRows(providers);
+      })
+      .catch((cause: any) => {
+        if (active) setError(cause.message || "Unable to load service providers.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [state]);
 
   useEffect(() => {
     if (["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role)) {
@@ -91,33 +231,64 @@ export default function ProviderMarketplace({
     }
   }
 
+  const rowsForLocation = rows;
   const services = [
     ...new Set(
-      rows.flatMap((provider) => [
+      rowsForLocation.flatMap((provider) => [
         provider.provider_type || provider.category,
         ...(provider.offerings || []).map((offering: { category: string }) => offering.category),
       ]).filter((type) => type && type.toLowerCase() !== "service"),
     ),
   ].sort((first, second) => first.localeCompare(second));
-  const availableCities = [
-    ...new Set([
-      ...(state ? indiaLocations[state] || [] : []),
-      ...rows
-        .filter((provider) => !state || !provider.state || provider.state === state)
-        .map((provider) => provider.city)
-        .filter(Boolean),
-    ]),
-  ].sort((first, second) => first.localeCompare(second));
+  const cityLocations = new Map<string, { city: string; state: string; country: string }>();
+  const addCityLocation = (cityName: string, stateName: string) => {
+    const normalizedCity = cityName.trim();
+    const normalizedState = stateName.trim();
+    if (!normalizedCity || !normalizedState) return;
+    const key = `${normalizedCity.toLowerCase()}|${normalizedState.toLowerCase()}`;
+    if (!cityLocations.has(key)) {
+      cityLocations.set(key, {
+        city: normalizedCity,
+        state: normalizedState,
+        country: "India",
+      });
+    }
+  };
+  rowsForLocation.forEach((provider) => {
+    (provider.service_areas || [])
+      .filter((area: { pincode: string; enabled: boolean }) =>
+        area.enabled && (!state || area.state === state)
+      )
+      .forEach((area: { city: string; state: string }) =>
+        addCityLocation(area.city, area.state),
+      );
+  });
+  if (state) {
+    (indiaLocations[state] || []).forEach((cityName) =>
+      addCityLocation(cityName, state),
+    );
+  }
+  const availableCities = [...cityLocations.entries()].sort(([, first], [, second]) =>
+    first.city.localeCompare(second.city) || first.state.localeCompare(second.state),
+  );
   const normalizedQuery = query.trim().toLowerCase();
-  const filtered = rows.filter((provider) => {
+  const locationDescription = state && city
+    ? ""
+    : state
+      ? `Showing providers serving ${state}, India. Choose a city below to narrow results.`
+      : "No location selected; providers from all locations are included.";
+  const filtered = rowsForLocation.filter((provider) => {
     const type = provider.provider_type || provider.category || "";
     const offerings = provider.offerings || [];
+    const hasLocationMatch = !state || (provider.service_areas || []).some(
+      (area: { enabled: boolean; city: string; state: string }) =>
+        area.enabled
+        && area.state === state
+        && (!city || sameCity(area.city, city)),
+    );
     const matchesService = !service || type === service || offerings.some(
       (offering: { category: string }) => offering.category === service,
     );
-    const matchesState = !state || provider.state === state;
-    const matchesCity =
-      !city || String(provider.city || "").toLowerCase() === city.toLowerCase();
     const matchesQuery =
       !normalizedQuery ||
       [
@@ -130,7 +301,7 @@ export default function ProviderMarketplace({
         provider.state,
         provider.description,
       ].some((value) => String(value || "").toLowerCase().includes(normalizedQuery));
-    return matchesService && matchesState && matchesCity && matchesQuery;
+    return hasLocationMatch && matchesService && matchesQuery;
   });
 
   function clearFilters() {
@@ -145,11 +316,14 @@ export default function ProviderMarketplace({
       <section className="provider-marketplace-hero">
         <div className="marketplace-hero-copy">
           <p className="eyebrow">THE CELEBRATION STARTS HERE</p>
-          <h1>Meet your event’s dream team.</h1>
+          <h1>Find the right team for your celebration.</h1>
           <p>
-            From wedding photographers to birthday DJs, discover people who can
-            help bring your celebration to life.
+            Filter by service, state, and city to find event professionals who
+            serve your area.
           </p>
+          {locationDescription && (
+            <p className="provider-location-context">{locationDescription}</p>
+          )}
         </div>
         <div className="provider-marketplace-decoration" aria-hidden="true">
           <span className="marketplace-decoration-sparkle">✦</span>
@@ -158,75 +332,92 @@ export default function ProviderMarketplace({
           <span className="marketplace-decoration-tag">MADE FOR YOUR MOMENT</span>
         </div>
         <div className="provider-filters">
-          <input
-            aria-label="Search providers"
-            placeholder="Search service, city, or business"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="provider-search-input"
-          />
-          <select
-            aria-label="Filter by service"
-            value={service}
-            onChange={(event) => setService(event.target.value)}
-            className="provider-filter-select"
-          >
-            <option value="">All services</option>
-            {services.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by state"
-            value={state}
-            onChange={(event) => {
-              setState(event.target.value);
-              setCity("");
-            }}
-            className="provider-filter-select"
-          >
-            <option value="">All states / UTs</option>
-            {indianStates.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by city"
-            value={city}
-            onChange={(event) => setCity(event.target.value)}
-            className="provider-filter-select"
-            disabled={availableCities.length === 0}
-          >
-            <option value="">All cities</option>
-            {availableCities.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </div>
-        {(query || service || state || city) && (
-          <button
-            type="button"
-            className="provider-clear-filters"
-            onClick={clearFilters}
-          >
-            Clear filters
-          </button>
-        )}
-        {!loading && !error && (
-          <div className="provider-count-row">
-            <p className="provider-count">
-              <strong>{filtered.length}</strong> of {rows.length} event
-              professionals
+          <div className="provider-filter-heading">
+            <strong>Refine your search</strong>
+            <p className="provider-filter-hint">
+              Choose a state to browse its cities. Results show providers with
+              confirmed service coverage.
             </p>
-            <span className="provider-count-note">Find the right people for your day</span>
           </div>
-        )}
+          <label className="provider-filter-field provider-filter-search">
+            <span>Search</span>
+            <input
+              aria-label="Search providers"
+              placeholder="Service or business"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="provider-search-input"
+            />
+          </label>
+          <label className="provider-filter-field">
+            <span>Service</span>
+            <select
+              aria-label="Filter by service"
+              value={service}
+              onChange={(event) => setService(event.target.value)}
+              className="provider-filter-select"
+            >
+              <option value="">All services</option>
+              {services.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="provider-filter-field">
+            <span>State / UT</span>
+            <select
+              aria-label="Filter by state or union territory"
+              value={state}
+              onChange={(event) => {
+                setState(event.target.value);
+                setCity("");
+              }}
+              className="provider-filter-select"
+            >
+              <option value="">All states / UTs</option>
+              {indianStates.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="provider-filter-field">
+            <span>City</span>
+            <select
+              aria-label="Filter by city, state, and country"
+              value={city ? `${city.toLowerCase()}|${state.toLowerCase()}` : ""}
+              onChange={(event) => {
+                const location = cityLocations.get(event.target.value);
+                setCity(location?.city || "");
+                if (location) setState(location.state);
+              }}
+              className="provider-filter-select"
+              disabled={availableCities.length === 0}
+            >
+              <option value="">All cities</option>
+              {availableCities
+                .filter(([, location]) => !state || location.state === state)
+                .map(([key, location]) => (
+                  <option key={key} value={key}>
+                    {location.city}, {location.state}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {(query || service || state || city) && (
+            <button
+              type="button"
+              className="provider-clear-filters"
+              onClick={clearFilters}
+              aria-label="Reset all provider filters"
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </section>
       {error && (
         <p role="alert" className="error provider-marketplace-message">
@@ -243,20 +434,40 @@ export default function ProviderMarketplace({
       ) : !error && filtered.length === 0 ? (
         <section className="provider-empty-state">
           <span aria-hidden="true">✿</span>
-          <h2>No matches just yet</h2>
-          <p>Try another service or location to find more event professionals.</p>
-          <button type="button" className="provider-clear-filters" onClick={clearFilters}>
-            Clear filters
-          </button>
+          {rowsForLocation.length === 0 ? (
+            <>
+              <h2>{state ? "No providers match this location yet" : "No providers available yet"}</h2>
+              <p>
+                {state
+                  ? `No event professionals have confirmed active service coverage in ${city ? `${city}, ` : ""}${state}, India. Providers must add service areas they serve before appearing here.`
+                  : "No event professionals are available to show right now."}
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>No matches just yet</h2>
+              <p>Try another service or city to find more event professionals.</p>
+              <button type="button" className="provider-clear-filters" onClick={clearFilters}>
+                Clear filters
+              </button>
+            </>
+          )}
         </section>
       ) : (
         <div className="grid provider-card-grid">
           {filtered.map((provider) => {
             const type =
               provider.provider_type || provider.category || "Event services";
+            const serviceArea = (provider.service_areas || []).find(
+              (area: { pincode: string; enabled?: boolean; city: string; state: string }) =>
+                area.enabled !== false
+                && (!state || area.state === state)
+                && (!city || sameCity(area.city, city)),
+            );
             const additionalServices = [...new Set((provider.offerings || [])
               .map((offering: { category: string }) => offering.category)
               .filter((category: string) => category && category.toLowerCase() !== type.toLowerCase()))];
+            const servicePincodes = getProviderServicePincodes(provider);
             const isVerified = Boolean(provider.verified);
             return (
               <article
@@ -275,7 +486,7 @@ export default function ProviderMarketplace({
               >
                 <div className="provider-card-topline">
                   <div className="avatar provider-card-avatar">
-                    {provider.business_name?.[0] || "E"}
+                    <img src="/images/default-provider-icon.svg" alt="" aria-hidden="true" />
                   </div>
                   <span className={`provider-verification ${isVerified ? "is-verified" : "is-pending"}`}>
                     <span aria-hidden="true">{isVerified ? "✓" : "✦"}</span>
@@ -293,7 +504,7 @@ export default function ProviderMarketplace({
                 <div className="provider-card-location">
                   <span>{type}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{provider.city}</span>
+                  <span>{serviceArea?.city || provider.city}</span>
                 </div>
                 {additionalServices.length > 0 && (
                   <div className="provider-card-details">
@@ -302,13 +513,22 @@ export default function ProviderMarketplace({
                 )}
                 <div className="provider-card-details">
                   <span>{provider.years_experience || 0} years experience</span>
-                  <span>Travel radius {provider.service_radius || 25} km</span>
+                  <span>
+                    {servicePincodes.length > 0
+                      ? `PIN codes served: ${servicePincodes.join(", ")}`
+                      : "PIN coverage not confirmed"}
+                  </span>
                 </div>
                 <div className="provider-card-rating">
                   <span aria-label={`${provider.rating || "New"} star rating`}>★</span>
                   <strong>{provider.rating || "New"}</strong>
                   <span>· {provider.review_count || 0} reviews</span>
                 </div>
+                <ProviderCardGallery
+                  providerId={provider.id}
+                  providerName={provider.business_name}
+                  imageCount={Number(provider.portfolio_image_count) || 0}
+                />
                 <div className="provider-card-footer">
                   <strong>
                     {Number(provider.starting_price) > 0 ? (

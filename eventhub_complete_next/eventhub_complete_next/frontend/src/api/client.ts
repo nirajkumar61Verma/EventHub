@@ -25,6 +25,12 @@ function successMessage(path: string, method: string) {
   const endpoint = path.split("?")[0];
   if (endpoint === "/auth/signup") return "Your account was created successfully.";
   if (endpoint === "/auth/login") return "You are signed in.";
+  if (endpoint === "/auth/password-reset/request") {
+    return "Password reset request processed.";
+  }
+  if (endpoint === "/auth/password-reset/confirm") {
+    return "Your password was reset.";
+  }
   if (/\/providers\/\d+\/reviews$/.test(endpoint)) {
     return "Your rating and comment were submitted.";
   }

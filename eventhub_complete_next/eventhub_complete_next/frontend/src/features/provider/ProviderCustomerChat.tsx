@@ -17,10 +17,11 @@ export default function ProviderCustomerChat({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const historyEndRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
-    historyEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const history = historyRef.current;
+    if (history) history.scrollTop = history.scrollHeight;
   }, [messages]);
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
@@ -51,7 +52,11 @@ export default function ProviderCustomerChat({
           <span>Quick messages to this customer</span>
         </div>
       </div>
-      <ol className="provider-customer-chat-history" aria-live="polite">
+      <ol
+        ref={historyRef}
+        className="provider-customer-chat-history"
+        aria-live="polite"
+      >
         {messages.length === 0 ? (
           <li className="provider-customer-chat-empty">
             No quick messages yet. Send a message to start this chat.
@@ -72,7 +77,6 @@ export default function ProviderCustomerChat({
             </li>
           ))
         )}
-        <li className="provider-customer-chat-anchor" ref={historyEndRef} aria-hidden="true" />
       </ol>
       <form className="provider-customer-chat-form" onSubmit={(event) => void sendMessage(event)}>
         <label htmlFor={`provider-customer-reply-${customerId}`}>Your reply</label>

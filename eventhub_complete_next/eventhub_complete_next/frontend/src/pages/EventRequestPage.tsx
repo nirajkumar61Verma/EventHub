@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Alert,
   Box,
   Button,
   Checkbox,
   Chip,
+  FormControlLabel,
   IconButton,
   MenuItem,
   Paper,
@@ -13,6 +14,9 @@ import {
   Typography,
 } from "@mui/material";
 import { indiaLocations, indianStates } from "../indiaLocations";
+import CelebrationImageStrip from "../components/CelebrationImageStrip";
+import type { EventImageAttachment } from "../components/EventImageStrip";
+import PrivateEventImages from "../components/PrivateEventImages";
 import QuoteConversation from "../components/QuoteConversation";
 import {
   eventCategories,
@@ -30,6 +34,12 @@ type Provider = {
   starting_price: number;
   price_unit: string;
   offerings?: ProviderOffering[];
+  service_areas?: {
+    pincode: string;
+    city: string;
+    state: string;
+    enabled: boolean;
+  }[];
 };
 
 type ProviderOffering = {
@@ -143,9 +153,27 @@ type ScheduledFunction = {
 type EventRequestPageProps = {
   api: (path: string, options?: any) => Promise<any>;
   initialProviderId?: number;
+  initialEventType?: string;
+  selectedPincode: string;
+  initialCity?: string;
+  initialState?: string;
   eventId?: number;
   onBrowse: () => void;
 };
+
+function providerServesLocation(
+  provider: Provider,
+  pincode: string,
+  state: string,
+  city: string,
+) {
+  return Boolean(pincode) && (provider.service_areas || []).some((area) =>
+    area.enabled
+    && area.pincode === pincode
+    && (!state || area.state.trim().toLowerCase() === state.trim().toLowerCase())
+    && (!city || area.city.trim().toLowerCase() === city.trim().toLowerCase()),
+  );
+}
 
 const weddingStyles = [
   "Not decided yet",
@@ -482,6 +510,23 @@ function localDateInputValue() {
   return now.toISOString().slice(0, 10);
 }
 
+function readImageAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Unable to read the selected image."));
+    };
+    reader.onerror = () => reject(new Error("Unable to read the selected image."));
+    reader.readAsDataURL(file);
+  });
+}
+
+type EventImageUpload = EventImageAttachment & { size: number };
+const maxEventImageCount = 8;
+const maxEventImageSize = 2 * 1024 * 1024;
+const maxEventImagesSize = 8 * 1024 * 1024;
+
 function scheduleId(date: string) {
   return `${date}-${Math.random().toString(36).slice(2)}`;
 }
@@ -509,6 +554,10 @@ function formatDate(value: string) {
 export default function EventRequestPage({
   api,
   initialProviderId,
+  initialEventType,
+  selectedPincode,
+  initialCity = "",
+  initialState = "",
   eventId,
   onBrowse,
 }: EventRequestPageProps) {
@@ -516,21 +565,33 @@ export default function EventRequestPage({
   const [events, setEvents] = useState<any[]>([]);
   const [editingEvent, setEditingEvent] = useState<any>(null);
   const [editForm, setEditForm] = useState<any>(null);
-  const [eventCategory, setEventCategory] = useState<EventCategory>("Personal & family");
-  const [eventType, setEventType] = useState("Wedding");
+  const [eventCategory, setEventCategory] = useState<EventCategory>(() =>
+    eventCategoryNames.find((category) =>
+      eventCategories[category].includes(initialEventType || "Wedding"),
+    ) || "Personal & family",
+  );
+  const [eventType, setEventType] = useState(initialEventType || "Wedding");
   const [customEventType, setCustomEventType] = useState("");
   const [weddingStyle, setWeddingStyle] = useState("Not decided yet");
   const [customWeddingStyle, setCustomWeddingStyle] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [schedule, setSchedule] = useState<ScheduledFunction[]>([]);
-  const [state, setState] = useState("");
-  const [city, setCity] = useState("");
+  const [state, setState] = useState(initialState);
+  const [city, setCity] = useState(initialCity);
   const [guests, setGuests] = useState("");
   const [budget, setBudget] = useState("");
   const [venue, setVenue] = useState("");
   const [ceremonyPreferences, setCeremonyPreferences] = useState("");
   const [details, setDetails] = useState("");
+  const [galleryImage, setGalleryImage] = useState("");
+  const [albumUrl, setAlbumUrl] = useState("");
+  const [publishGallery, setPublishGallery] = useState(false);
+  const [galleryPath, setGalleryPath] = useState("");
+  const galleryFileInput = useRef<HTMLInputElement>(null);
+  const eventImageFileInput = useRef<HTMLInputElement>(null);
+  const [eventImages, setEventImages] = useState<EventImageUpload[]>([]);
+  const [readingEventImages, setReadingEventImages] = useState(false);
   const [selectedProviders, setSelectedProviders] = useState<number[]>(
     initialProviderId ? [initialProviderId] : [],
   );
@@ -542,13 +603,22 @@ export default function EventRequestPage({
 
   useEffect(() => {
     let active = true;
+    const location = new URLSearchParams({ pincode: selectedPincode });
+    if (city) location.set("city", city);
+    if (state) location.set("state", state);
     Promise.all([
-      api("/providers"),
+      api(`/providers?${location.toString()}`),
       api("/customer/events"),
     ])
       .then(([providerRows, eventRows]) => {
         if (!active) return;
         setProviders(providerRows);
+        const availableProviderIds = new Set(
+          providerRows.map((provider: Provider) => provider.id),
+        );
+        setSelectedProviders((current) =>
+          current.filter((providerId) => availableProviderIds.has(providerId)),
+        );
         setEvents(eventRows);
         if (eventId) {
           const event = eventRows.find((item: any) => item.id === eventId);
@@ -567,11 +637,18 @@ export default function EventRequestPage({
             services: (event.services || []).join(", "),
             details: event.details || "",
           });
+          setState(event.state || "");
+          setCity(event.city || "");
         }
         const initialProvider = providerRows.find((provider: Provider) => provider.id === initialProviderId);
-        if (initialProvider) {
-          setState(initialProvider.state);
-          setCity(initialProvider.city);
+        if (initialProvider && !eventId) {
+          const area = initialProvider.service_areas?.find(
+            (serviceArea) => serviceArea.enabled && serviceArea.pincode === selectedPincode,
+          );
+          if (area) {
+            setState(area.state);
+            setCity(area.city);
+          }
         }
       })
       .catch((cause: unknown) => {
@@ -583,7 +660,7 @@ export default function EventRequestPage({
     return () => {
       active = false;
     };
-  }, [api, eventId, initialProviderId]);
+  }, [api, city, eventId, initialProviderId, selectedPincode, state]);
 
   const availableCities = state ? indiaLocations[state] || [] : [];
   const eventTypes = eventCategories[eventCategory];
@@ -631,11 +708,8 @@ export default function EventRequestPage({
           .map((item) => item.date),
       ).size;
       const localProviders = providers.filter((provider) =>
-        state
+        providerServesLocation(provider, selectedPincode, state, city)
         && providerRatesForService(provider, service, eventType).length > 0
-        && provider.state.trim().toLowerCase() === state.trim().toLowerCase()
-        && city
-        && provider.city.trim().toLowerCase() === city.trim().toLowerCase(),
       );
       const unitGroups = new Map<string, number[]>();
       const estimatesByUnit = new Map<string, number[]>();
@@ -694,7 +768,7 @@ export default function EventRequestPage({
       estimableCount: estimable.length,
       unavailableCount: services.length - estimable.length,
     };
-  }, [city, eventType, guests, providers, requestedServices, schedule, state]);
+  }, [city, eventType, guests, providers, requestedServices, schedule, selectedPincode, state]);
   const selectedProviderEstimates = useMemo(() => selectedProviders.flatMap((providerId) => {
     const provider = providers.find((item) => item.id === providerId);
     if (!provider) return [];
@@ -757,16 +831,15 @@ export default function EventRequestPage({
       const type = provider.provider_type || provider.category || "";
       const offeredServices = (provider.offerings || []).map((offering) => offering.category);
       const serviceNames = [type, ...offeredServices];
-      const matchesLocation = (!state || provider.state === state)
-        && (!city || provider.city.toLowerCase() === city.toLowerCase());
+      const matchesLocation = providerServesLocation(provider, selectedPincode, state, city);
       const matchesFilters = matchesLocation
         && (!requestedServices.length || requestedServices.some((service) => serviceNames.some(
           (serviceName) => serviceName.toLowerCase() === service.toLowerCase(),
         )))
         && (!search || `${provider.business_name} ${serviceNames.join(" ")} ${provider.city}`.toLowerCase().includes(search));
-      return selectedProviders.includes(provider.id) || matchesFilters;
+      return matchesFilters;
     });
-  }, [city, providerSearch, providers, requestedServices, selectedProviders, state]);
+  }, [city, providerSearch, providers, requestedServices, selectedPincode, state]);
 
   function updateDateRange(nextStart: string, nextEnd: string) {
     setStartDate(nextStart);
@@ -808,6 +881,49 @@ export default function EventRequestPage({
 
   function removeFunction(id: string) {
     setSchedule((current) => current.filter((item) => item.id !== id));
+  }
+
+  async function addEventImages(files: FileList | null) {
+    if (!files?.length) return;
+    const selectedFiles = Array.from(files);
+    if (eventImages.length + selectedFiles.length > maxEventImageCount) {
+      setError(`Add up to ${maxEventImageCount} inspiration images per event.`);
+      if (eventImageFileInput.current) eventImageFileInput.current.value = "";
+      return;
+    }
+    if (selectedFiles.some((file) => !["image/png", "image/jpeg", "image/webp"].includes(file.type))) {
+      setError("Choose PNG, JPEG, or WebP images.");
+      if (eventImageFileInput.current) eventImageFileInput.current.value = "";
+      return;
+    }
+    if (selectedFiles.some((file) => file.size > maxEventImageSize)) {
+      setError("Each inspiration image must be 2 MB or smaller.");
+      if (eventImageFileInput.current) eventImageFileInput.current.value = "";
+      return;
+    }
+    const totalSize = eventImages.reduce((total, image) => total + image.size, 0)
+      + selectedFiles.reduce((total, file) => total + file.size, 0);
+    if (totalSize > maxEventImagesSize) {
+      setError("All inspiration images together must be 8 MB or smaller.");
+      if (eventImageFileInput.current) eventImageFileInput.current.value = "";
+      return;
+    }
+
+    setError("");
+    setReadingEventImages(true);
+    try {
+      const uploads = await Promise.all(selectedFiles.map(async (file) => ({
+        file_name: file.name,
+        image_data: await readImageAsDataUrl(file),
+        size: file.size,
+      })));
+      setEventImages((current) => [...current, ...uploads]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to read the selected images.");
+    } finally {
+      setReadingEventImages(false);
+      if (eventImageFileInput.current) eventImageFileInput.current.value = "";
+    }
   }
 
   function updateFunctionService(id: string, service: string, checked: boolean) {
@@ -888,11 +1004,20 @@ export default function EventRequestPage({
           services: requestedServices,
           venue: "",
           details: requestDetails,
+          event_images: eventImages.map(({ file_name, image_data }) => ({
+            file_name,
+            image_data,
+          })),
+          publish_gallery: publishGallery,
+          gallery_image: galleryImage,
+          album_url: albumUrl,
         }),
       });
       setSuccess(result.message || "Your event request was sent to the selected providers.");
+      setGalleryPath(result.gallery_path || "");
       setSelectedProviders([]);
       setSchedule([]);
+      setEventImages([]);
       setStartDate("");
       setEndDate("");
       setEvents(await api("/customer/events"));
@@ -933,7 +1058,7 @@ export default function EventRequestPage({
 
   if (eventId) {
     return (
-      <Box component="main" className="event-planning-page">
+      <Box component="main" className={`event-planning-page${editForm?.event_type === "Wedding" ? " event-planning-wedding-theme" : ""}`}>
         <Box className="event-planning-hero">
           <Stack spacing={1} className="event-planning-hero-copy">
             <Typography variant="overline" className="event-planning-eyebrow">YOUR EVENT PLAN</Typography>
@@ -941,13 +1066,32 @@ export default function EventRequestPage({
             <Typography>Update the event details and services sent to your selected providers.</Typography>
           </Stack>
         </Box>
+        <CelebrationImageStrip label="Event planning inspiration" />
         {error && <Alert severity="error" className="event-planning-alert">{error}</Alert>}
-        {success && <Alert severity="success" className="event-planning-alert">{success}</Alert>}
+        {success && (
+          <Alert severity="success" className="event-planning-alert">
+            {success}
+            {galleryPath && (
+              <Box sx={{ mt: 1 }}>
+                <a href={galleryPath} target="_blank" rel="noreferrer">
+                  Open your public event gallery
+                </a>
+              </Box>
+            )}
+          </Alert>
+        )}
         {loading || !editForm ? (
           <Typography>{error || "Loading your event plan..."}</Typography>
         ) : (
           <Paper component="form" onSubmit={saveEventChanges} elevation={0} className="event-planning-form">
             <Stack spacing={2}>
+              {editingEvent?.event_image_count > 0 && (
+                <PrivateEventImages
+                  eventId={editingEvent.id}
+                  imageCount={editingEvent.event_image_count}
+                  label="Private inspiration photos shared with selected providers"
+                />
+              )}
               <TextField
                 label="Event type"
                 required
@@ -1029,7 +1173,7 @@ export default function EventRequestPage({
   }
 
   return (
-    <Box component="main" className="event-planning-page">
+    <Box component="main" className={`event-planning-page${eventType === "Wedding" ? " event-planning-wedding-theme" : ""}`}>
       <Box className="event-planning-hero">
         <Stack spacing={1} className="event-planning-hero-copy">
           <Typography variant="overline" className="event-planning-eyebrow">LET'S CELEBRATE SOMETHING SPECIAL</Typography>
@@ -1048,6 +1192,8 @@ export default function EventRequestPage({
           <span className="event-planning-decoration-label">YOUR DAY, YOUR WAY</span>
         </div>
       </Box>
+
+      <CelebrationImageStrip label="Event planning inspiration" />
 
       {error && <Alert severity="error" className="event-planning-alert">{error}</Alert>}
       {success && <Alert severity="success" className="event-planning-alert">{success}</Alert>}
@@ -1262,11 +1408,130 @@ export default function EventRequestPage({
             helperText="Share your theme, preferences, timings, or anything else providers should know."
             slotProps={{ htmlInput: { maxLength: 2000 } }}
           />
+          <Box className="event-private-image-upload">
+            <Box>
+              <Typography variant="subtitle1">Wedding and event inspiration photos</Typography>
+              <Typography variant="body2">
+                Add up to {maxEventImageCount} images to help your selected providers understand your ideas. These photos are private to you and the providers you choose; they are not published in the public gallery.
+              </Typography>
+            </Box>
+            <input
+              ref={eventImageFileInput}
+              hidden
+              multiple
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              aria-label="Choose multiple private event inspiration photos"
+              onChange={(event) => void addEventImages(event.target.files)}
+            />
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={readingEventImages || eventImages.length >= maxEventImageCount}
+              onClick={() => eventImageFileInput.current?.click()}
+            >
+              {readingEventImages ? "Adding photos..." : "Add inspiration photos"}
+            </Button>
+            <Typography variant="caption" color="text.secondary">
+              PNG, JPEG, or WebP · up to 2 MB each · 8 MB total
+            </Typography>
+            {eventImages.length > 0 && (
+              <Box className="event-private-image-grid">
+                {eventImages.map((image, index) => (
+                  <figure className="event-private-image-card event-private-image-editable" key={`${image.file_name}-${index}`}>
+                    <img src={image.image_data} alt={`Preview: ${image.file_name}`} />
+                    <figcaption>{image.file_name}</figcaption>
+                    <Button
+                      type="button"
+                      size="small"
+                      onClick={() => setEventImages((current) => current.filter((_, imageIndex) => imageIndex !== index))}
+                    >
+                      Remove
+                    </Button>
+                  </figure>
+                ))}
+              </Box>
+            )}
+          </Box>
+          </Box>
+
+          <Box className="event-form-section event-gallery-section">
+            <Typography className="event-form-step">04 <span>PUBLIC EVENT GALLERY</span></Typography>
+            <Typography variant="h6" className="event-form-section-title">Share a moment from your event</Typography>
+            <Typography variant="body2" color="text.secondary">
+              Publishing creates a public page anyone with its link can view. It shows only the event type, city/state, cover image, and album link—not your date, venue, guest count, budget, identity, or provider conversations.
+            </Typography>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={publishGallery}
+                  onChange={(event) => setPublishGallery(event.target.checked)}
+                />
+              }
+              label="Publish a public event gallery"
+            />
+            {publishGallery && (
+              <Stack spacing={1.5} className="event-gallery-fields">
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="small"
+                  sx={{ alignSelf: "flex-start" }}
+                  onClick={() => galleryFileInput.current?.click()}
+                >
+                  {galleryImage ? "Choose a different cover image" : "Upload a cover image"}
+                </Button>
+                <input
+                  ref={galleryFileInput}
+                  hidden
+                  aria-label="Event gallery cover image"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    setGalleryImage("");
+                    if (!file) return;
+                    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+                      setError("Choose a PNG, JPEG, or WebP image.");
+                      event.target.value = "";
+                      return;
+                    }
+                    if (file.size > 2 * 1024 * 1024) {
+                      setError("The cover image must be 2 MB or smaller.");
+                      event.target.value = "";
+                      return;
+                    }
+                    setError("");
+                    void readImageAsDataUrl(file)
+                      .then(setGalleryImage)
+                      .catch((cause: Error) => setError(cause.message));
+                  }}
+                />
+                {galleryImage && (
+                  <img
+                    className="event-gallery-preview"
+                    src={galleryImage}
+                    alt="Preview of the public event cover"
+                  />
+                )}
+                <TextField
+                  label="Album link (optional)"
+                  type="url"
+                  value={albumUrl}
+                  onChange={(event) => setAlbumUrl(event.target.value)}
+                  helperText="Add a link to a shared photo album. Use an HTTP or HTTPS link."
+                  slotProps={{ htmlInput: { maxLength: 2000 } }}
+                />
+                <Typography variant="caption" color="text.secondary">
+                  Add a cover image or album link to publish. Images must be PNG, JPEG, or WebP and 2 MB or smaller.
+                </Typography>
+              </Stack>
+            )}
           </Box>
 
           <Box className="event-estimate-card">
             <Box>
-              <Typography className="event-form-step">04 <span>EARLY ESTIMATE</span></Typography>
+              <Typography className="event-form-step">05 <span>EARLY ESTIMATE</span></Typography>
               <Typography variant="h6" className="event-form-section-title">Your city-based service budget</Typography>
               <Typography variant="body2" color="text.secondary">
                 City averages are a planning benchmark. Selected providers use their own starting prices, and those estimates are deducted from your budget below.
@@ -1383,7 +1648,7 @@ export default function EventRequestPage({
           <Box className="event-form-section event-provider-section">
             <Stack spacing={1} className="event-provider-heading">
               <Box>
-                <Typography className="event-form-step">05 <span>YOUR EVENT TEAM</span></Typography>
+                <Typography className="event-form-step">06 <span>YOUR EVENT TEAM</span></Typography>
                 <Typography variant="h6" className="event-form-section-title">Choose providers</Typography>
                 <Typography variant="body2" color="text.secondary">Select one or more providers to receive this event plan, including its dates, functions, chosen services, and any notes for providers. Choose a state and city above to narrow the list.</Typography>
               </Box>
@@ -1443,15 +1708,6 @@ export default function EventRequestPage({
                           </Typography>
                         )}
                         {selectedProviders.includes(provider.id) && <Chip size="small" label="Selected" color="primary" sx={{ mt: 0.75 }} />}
-                        {selectedProviders.includes(provider.id) && state && (provider.state !== state || (city && provider.city.toLowerCase() !== city.toLowerCase())) && (
-                          <Typography
-                            variant="caption"
-                            color="warning.main"
-                            sx={{ display: "block" }}
-                          >
-                            Outside the selected event location
-                          </Typography>
-                        )}
                       </Box>
                     </Box>
                   </Paper>
@@ -1462,7 +1718,7 @@ export default function EventRequestPage({
           </Box>
 
           <Stack spacing={1} className="event-planning-actions">
-            <Button type="submit" variant="contained" disabled={submitting || loading} className="event-submit-button">
+            <Button type="submit" variant="contained" disabled={submitting || loading || readingEventImages} className="event-submit-button">
               {submitting ? "Sending event request..." : `Send to ${selectedProviders.length || "selected"} provider${selectedProviders.length === 1 ? "" : "s"}`}
             </Button>
             <Button type="button" onClick={onBrowse} sx={{ borderRadius: 2, textTransform: "none" }}>Browse providers</Button>
@@ -1483,6 +1739,21 @@ export default function EventRequestPage({
                 <Typography color="text.secondary">{item.event_date} · {item.guests} guests · Target budget {item.budget ? `₹${Number(item.budget).toLocaleString("en-IN")}` : "Not provided"}</Typography>
                 {item.services?.length > 0 && <Typography sx={{ mt: 1 }}>Services: {item.services.join(", ")}</Typography>}
                 {item.details && <Typography sx={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{item.details}</Typography>}
+                <PrivateEventImages
+                  eventId={item.id}
+                  imageCount={item.event_image_count || 0}
+                  label="Private inspiration photos shared with selected providers"
+                />
+                {item.gallery_path && (
+                  <a
+                    className="event-public-gallery-link"
+                    href={item.gallery_path}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open or share public event gallery
+                  </a>
+                )}
                 <Stack spacing={0.5} sx={{ mt: 1 }}>
                   {item.providers.map((provider: any) => (
                     <Box key={provider.provider_id} className="event-provider-quote-response">

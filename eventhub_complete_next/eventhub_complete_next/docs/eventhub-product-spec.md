@@ -31,6 +31,7 @@ EventHub helps customers plan celebrations, discover event-service providers, re
 
 - **REQ-006 (P1):** A visitor can browse active provider profiles and filter/search by service, location, and provider details.
 - **REQ-007 (P1):** A customer can create an event brief with event type/date, location, guest count, optional budget, requested services, venue, and additional notes.
+- **REQ-025 (P2):** A customer can optionally upload a PNG, JPEG, or WebP cover image and album URL when creating an event, then explicitly publish a public gallery. The public page shows only event type, city/state, cover image, and album link; dates, venue, guest count, budget, identity, and provider conversations remain private.
 - **REQ-008 (P1):** A customer must select at least one active provider before submitting an event request. The customer experience blocks submission when none is selected; the API rejects past event dates and unavailable selected providers.
 - **REQ-009 (P1):** A provider can view only enquiries assigned to their provider profile and submit a quote for an assigned request.
 - **REQ-010 (P1):** A customer can retrieve their event requests and see the associated providers, request status, and submitted quotes.
@@ -67,6 +68,12 @@ EventHub helps customers plan celebrations, discover event-service providers, re
 5. **Given** a provider revises an itemized quote, **when** the customer returns to the request, **then** the current offer and prior quote revisions remain visible with the discussion status.
 6. **Given** a customer accepts the current provider quote, **when** finalization succeeds, **then** the quote and request are marked accepted, a booking is created, and the discussion becomes read-only.
 7. **Given** the event date is in the past or no provider is selected, **when** the customer submits, **then** the past date is rejected by the API or the form blocks submission, a clear error is shown, and no successful-request toast appears.
+
+### A2. Public event gallery (P2)
+
+1. **Given** a customer creates an event, **when** they opt in and provide a valid cover image or album URL, **then** the app returns a shareable public gallery link.
+2. **Given** a visitor opens that link, **then** only the event type, city/state, cover image, and album URL are public; dates, venue, guest count, budget, identity, and provider conversations are not returned.
+3. **Given** a customer does not opt in, **then** no public gallery is created or exposed.
 
 ### B. Provider onboarding and verification (P1)
 

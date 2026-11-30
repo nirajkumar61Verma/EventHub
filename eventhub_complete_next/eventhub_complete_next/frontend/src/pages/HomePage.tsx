@@ -1,4 +1,17 @@
-import { Box, Button, Paper, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  InputAdornment,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
 import CameraAltOutlinedIcon from "@mui/icons-material/CameraAltOutlined";
 import CelebrationOutlinedIcon from "@mui/icons-material/CelebrationOutlined";
 import EventAvailableOutlinedIcon from "@mui/icons-material/EventAvailableOutlined";
@@ -8,14 +21,25 @@ import RestaurantOutlinedIcon from "@mui/icons-material/RestaurantOutlined";
 import SpaOutlinedIcon from "@mui/icons-material/SpaOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
+import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
+import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
+import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
+import { eventCategories } from "../eventCategories";
+import { api } from "../api/client";
+import CelebrationImageStrip from "../components/CelebrationImageStrip";
+import { useEffect, useState } from "react";
 
 type HomePageProps = {
   onSignup: (role: "CUSTOMER" | "PROVIDER") => void;
+  onStartPlanning: (eventType: string) => void;
   onLogin: () => void;
   onBrowse: () => void;
   onHelp: () => void;
   onAbout: () => void;
+  onChangeLocation: () => void;
   user: { role?: string } | null;
+  selectedPincode: string;
+  selectedCity: string;
 };
 
 const services = [
@@ -30,37 +54,101 @@ const services = [
 const steps = [
   {
     number: "01",
-    title: "Explore providers",
+    title: "Search and compare",
     description:
-      "Discover event professionals and review their profiles, experience, and services.",
+      "Find providers by service and location. Compare experience, customer reviews, and starting prices.",
   },
   {
     number: "02",
-    title: "Share your event brief",
+    title: "Build your shortlist",
     description:
-      "Tell providers your event date, location, guest count, and service needs.",
+      "Save promising providers and keep your notes together while you decide.",
   },
   {
     number: "03",
-    title: "Compare and decide",
+    title: "Discuss and compare quotes",
     description:
-      "Track replies, save providers to your shortlist, and keep planning notes together.",
+      "Share your event needs, review provider responses, and discuss quote details in one place.",
+  },
+  {
+    number: "04",
+    title: "Confirm and manage",
+    description:
+      "Track event and provider response statuses from your planner, then confirm final terms directly with your provider.",
   },
 ];
 
 export default function HomePage({
   onSignup,
+  onStartPlanning,
   onLogin,
   onBrowse,
   onHelp,
   onAbout,
+  onChangeLocation,
   user,
+  selectedPincode,
+  selectedCity,
 }: HomePageProps) {
+  const [eventTypeDialogOpen, setEventTypeDialogOpen] = useState(false);
+  const [eventSearch, setEventSearch] = useState("");
+  const [showAllEvents, setShowAllEvents] = useState(false);
+  const [availableProviderCount, setAvailableProviderCount] = useState<number | null>(null);
+  const [availabilityError, setAvailabilityError] = useState("");
   const isCustomer = ["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role ?? "");
   const isProvider = ["PROVIDER", "CUSTOMER_PROVIDER"].includes(user?.role ?? "");
+  const popularEvents = ["Wedding", "Birthday", "Engagement"];
+  const normalizedEventSearch = eventSearch.trim().toLowerCase();
+  const matchingEventCategories = Object.entries(eventCategories)
+    .filter(([category]) => category !== "Other")
+    .map(([category, eventTypes]) => ({
+      category,
+      eventTypes: eventTypes.filter((eventType) =>
+        eventType.toLowerCase().includes(normalizedEventSearch),
+      ),
+    }))
+    .filter(({ eventTypes }) => eventTypes.length > 0);
+
+  useEffect(() => {
+    let active = true;
+    setAvailableProviderCount(null);
+    setAvailabilityError("");
+    if (!selectedPincode && !selectedCity) {
+      return () => {
+        active = false;
+      };
+    }
+    const location = new URLSearchParams();
+    if (selectedCity) location.set("city", selectedCity);
+    if (selectedPincode) location.set("pincode", selectedPincode);
+    api(`/providers?${location.toString()}`)
+      .then((providers: any[]) => {
+        if (active) {
+          setAvailableProviderCount(providers.length);
+        }
+      })
+      .catch((cause: any) => {
+        if (active) {
+          setAvailabilityError(
+            cause.message || "Unable to check service availability for this PIN code.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCity, selectedPincode]);
+
+  function startPlanning(eventType: string) {
+    setEventTypeDialogOpen(false);
+    setEventSearch("");
+    setShowAllEvents(false);
+    onStartPlanning(eventType);
+  }
 
   return (
     <Box className="home-page">
+      
       <Box component="header" className="home-intro">
         <Typography className="home-eyebrow">WELCOME TO EVENTHUB</Typography>
         <Typography variant="h1" className="home-title">
@@ -72,6 +160,95 @@ export default function HomePage({
           event, or as a service provider to showcase your business and connect
           with customers.
         </Typography>
+        <Button
+          className="home-scroll-cue"
+          aria-label="Scroll down to explore EventHub features"
+          onClick={() =>
+            document.getElementById("home-discovery")?.scrollIntoView({
+              behavior: "smooth",
+              block: "start",
+            })
+          }
+          endIcon={<KeyboardArrowDownRoundedIcon aria-hidden="true" />}
+        >
+          Scroll to explore
+        </Button>
+      </Box>
+
+      <CelebrationImageStrip />
+
+      <Box id="home-discovery" className="home-discovery-layout">
+        <Paper className="home-planner-banner" elevation={0}>
+          <EventAvailableOutlinedIcon color="primary" fontSize="large" />
+          <Box sx={{ flex: 1 }}>
+            <Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>
+              Planning a wedding, birthday, or special gathering?
+            </Typography>
+            <Typography color="text.secondary">
+              Keep event details, provider replies, your shortlist, and notes
+              together in one place.
+            </Typography>
+          </Box>
+          <Button variant="contained" onClick={() => setEventTypeDialogOpen(true)}>
+            Get started
+          </Button>
+        </Paper>
+
+        <Box component="section" className="home-section">
+          <Box className="home-section-heading">
+            <Box>
+              <Typography className="home-eyebrow">FIND YOUR EVENT TEAM</Typography>
+              <Typography variant="h4" component="h2" sx={{ fontWeight: 700 }}>
+                Services for every celebration
+              </Typography>
+            </Box>
+            <Button endIcon={<TravelExploreOutlinedIcon />} onClick={onBrowse}>
+              Browse all
+            </Button>
+          </Box>
+          <Box className="home-service-grid">
+            {services.map((service) => (
+              <Paper
+                key={service.label}
+                component="button"
+                type="button"
+                className="home-service-card"
+                elevation={0}
+                onClick={onBrowse}
+              >
+                <span className="home-service-icon">{service.icon}</span>
+                <Typography component="span" sx={{ fontWeight: 650 }}>
+                  {service.label}
+                </Typography>
+              </Paper>
+            ))}
+          </Box>
+        </Box>
+      </Box>
+
+      <Box component="section" className="home-section">
+        <Box className="home-section-heading">
+          <Box>
+            <Typography className="home-eyebrow">YOUR EVENT, ALL IN ONE PLANNER</Typography>
+            <Typography variant="h4" component="h2" sx={{ fontWeight: 700 }}>
+              Search to event status, in one place
+            </Typography>
+            <Typography color="text.secondary">
+              Find the right people for the right work and budget, then keep planning, quotes, and replies together.
+            </Typography>
+          </Box>
+        </Box>
+        <Box className="home-steps-grid">
+          {steps.map((step) => (
+            <Paper key={step.number} className="home-step-card" elevation={0}>
+              <Typography className="home-step-number">{step.number}</Typography>
+              <Typography variant="h6" component="h3" sx={{ fontWeight: 700 }}>
+                {step.title}
+              </Typography>
+              <Typography color="text.secondary">{step.description}</Typography>
+            </Paper>
+          ))}
+        </Box>
       </Box>
 
       <Box component="section" className="home-roles-grid" aria-label="Choose how to use EventHub">
@@ -119,82 +296,13 @@ export default function HomePage({
         </Paper>
       </Box>
 
-      <Box className="home-login-prompt">
+      {/* <Box className="home-login-prompt">
         <PersonOutlineOutlinedIcon aria-hidden="true" />
         <Typography color="text.secondary">
           Already have an account? Sign in to continue as a customer or service provider.
         </Typography>
         <Button onClick={onLogin}>Sign in</Button>
-      </Box>
-
-      <Box component="section" className="home-section">
-        <Box className="home-section-heading">
-          <Box>
-            <Typography className="home-eyebrow">FIND YOUR EVENT TEAM</Typography>
-            <Typography variant="h4" component="h2" sx={{ fontWeight: 700 }}>
-              Services for every celebration
-            </Typography>
-          </Box>
-          <Button endIcon={<TravelExploreOutlinedIcon />} onClick={onBrowse}>
-            Browse all
-          </Button>
-        </Box>
-        <Box className="home-service-grid">
-          {services.map((service) => (
-            <Paper
-              key={service.label}
-              component="button"
-              type="button"
-              className="home-service-card"
-              elevation={0}
-              onClick={onBrowse}
-            >
-              <span className="home-service-icon">{service.icon}</span>
-              <Typography component="span" sx={{ fontWeight: 650 }}>
-                {service.label}
-              </Typography>
-            </Paper>
-          ))}
-        </Box>
-      </Box>
-
-      <Box component="section" className="home-section">
-        <Box className="home-section-heading">
-          <Box>
-            <Typography className="home-eyebrow">A SIMPLE WAY TO GET STARTED</Typography>
-            <Typography variant="h4" component="h2" sx={{ fontWeight: 700 }}>
-              From idea to event plan
-            </Typography>
-          </Box>
-        </Box>
-        <Box className="home-steps-grid">
-          {steps.map((step) => (
-            <Paper key={step.number} className="home-step-card" elevation={0}>
-              <Typography className="home-step-number">{step.number}</Typography>
-              <Typography variant="h6" component="h3" sx={{ fontWeight: 700 }}>
-                {step.title}
-              </Typography>
-              <Typography color="text.secondary">{step.description}</Typography>
-            </Paper>
-          ))}
-        </Box>
-      </Box>
-
-      <Paper className="home-planner-banner" elevation={0}>
-        <EventAvailableOutlinedIcon color="primary" fontSize="large" />
-        <Box sx={{ flex: 1 }}>
-          <Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>
-            Planning a wedding, birthday, or special gathering?
-          </Typography>
-          <Typography color="text.secondary">
-            Keep event details, provider replies, your shortlist, and notes
-            together in one place.
-          </Typography>
-        </Box>
-        <Button variant="contained" onClick={() => onSignup("CUSTOMER")}>
-          Get started
-        </Button>
-      </Paper>
+      </Box> */}
 
       <Paper className="home-transparency-note" elevation={0}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
@@ -213,6 +321,141 @@ export default function HomePage({
           <Button onClick={onHelp}>Visit Help</Button>
         </Stack>
       </Paper>
+      <Dialog
+        open={eventTypeDialogOpen}
+        onClose={() => {
+          setEventTypeDialogOpen(false);
+          setEventSearch("");
+          setShowAllEvents(false);
+        }}
+        fullWidth
+        maxWidth="md"
+        aria-labelledby="home-event-type-title"
+      >
+        <DialogTitle id="home-event-type-title">Find services for your event</DialogTitle>
+        <DialogContent dividers>
+          <Typography color="text.secondary" sx={{ mb: 2 }}>
+            Search for an event to see services and professionals that fit your occasion.
+          </Typography>
+          <Stack spacing={2.5}>
+            <Box className="home-event-location">
+              <Box className="home-event-location-summary">
+                <LocationOnOutlinedIcon aria-hidden="true" />
+                <Box>
+                  <Typography variant="caption" color="text.secondary">SERVICES NEAR</Typography>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    {selectedCity || "Choose your location"}
+                    {selectedPincode ? ` · PIN ${selectedPincode}` : ""}
+                  </Typography>
+                </Box>
+              </Box>
+              <Button onClick={onChangeLocation}>
+                {selectedPincode ? "Change location" : "Set location"}
+              </Button>
+            </Box>
+            <TextField
+              fullWidth
+              label="Search events"
+              placeholder="Try wedding, birthday, or a family celebration"
+              value={eventSearch}
+              onChange={(event) => {
+                setEventSearch(event.target.value);
+                setShowAllEvents(false);
+              }}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchOutlinedIcon />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+            {normalizedEventSearch ? (
+              <Box className="home-event-search-results">
+                {matchingEventCategories.map(({ category, eventTypes }) => (
+                  <Box key={category}>
+                    <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>
+                      {category}
+                    </Typography>
+                    <Box className="home-event-type-grid">
+                      {eventTypes.map((eventType) => (
+                        <Button
+                          key={eventType}
+                          variant="outlined"
+                          onClick={() => startPlanning(eventType)}
+                        >
+                          {eventType}
+                        </Button>
+                      ))}
+                    </Box>
+                  </Box>
+                ))}
+                {matchingEventCategories.length === 0 && (
+                  <Typography color="text.secondary">
+                    No exact match yet. Choose Other to describe your event.
+                  </Typography>
+                )}
+                <Button
+                  className="home-event-other-option"
+                  variant="outlined"
+                  onClick={() => startPlanning("Other")}
+                >
+                  Other
+                  <Typography component="span" variant="caption">
+                    Can’t find your event? Describe it instead.
+                  </Typography>
+                </Button>
+              </Box>
+            ) : showAllEvents ? (
+              <Stack spacing={2}>
+                {Object.entries(eventCategories).map(([category, eventTypes]) => (
+                  <Box key={category}>
+                    <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>
+                      {category}
+                    </Typography>
+                    <Box className="home-event-type-grid">
+                      {eventTypes.map((eventType) => (
+                        <Button
+                          key={eventType}
+                          variant="outlined"
+                          onClick={() => startPlanning(eventType)}
+                        >
+                          {eventType}
+                        </Button>
+                      ))}
+                    </Box>
+                  </Box>
+                ))}
+              </Stack>
+            ) : (
+              <Box className="home-popular-events">
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  Popular events
+                </Typography>
+                <Box className="home-event-type-grid">
+                  {popularEvents.map((eventType) => (
+                    <Button
+                      key={eventType}
+                      variant="outlined"
+                      onClick={() => startPlanning(eventType)}
+                    >
+                      {eventType}
+                    </Button>
+                  ))}
+                </Box>
+                <Button onClick={() => setShowAllEvents(true)}>
+                  More event types
+                </Button>
+              </Box>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEventTypeDialogOpen(false)}>Cancel</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

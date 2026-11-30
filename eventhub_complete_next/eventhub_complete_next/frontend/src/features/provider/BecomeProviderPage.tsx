@@ -12,6 +12,9 @@ import {
 import { api } from "../../api/client";
 import { indiaLocations, indianStates } from "../../indiaLocations";
 import { otherServiceCategory, serviceCategories } from "../../serviceCategories";
+import ServiceAreaEditor, {
+  type ServiceArea,
+} from "../../components/ServiceAreaEditor";
 
 type BecomeProviderPageProps = {
   onComplete: (user: any) => void;
@@ -26,6 +29,7 @@ type ProviderForm = {
   description: string;
   years_experience: number;
   service_radius: number;
+  service_areas: ServiceArea[];
   starting_price: number;
   price_unit: string;
   logo_data: string;
@@ -45,6 +49,7 @@ const initialValues: ProviderForm = {
   description: "",
   years_experience: 0,
   service_radius: 25,
+  service_areas: [],
   starting_price: 0,
   price_unit: "event",
   logo_data: "",
@@ -109,12 +114,21 @@ export default function BecomeProviderPage({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!values.service_areas.some((area) => area.enabled)) {
+      setError("Add at least one active service location.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       const result = await api("/provider/profile", {
         method: "POST",
-        body: JSON.stringify(values),
+        body: JSON.stringify({
+          ...values,
+          service_pincodes: values.service_areas
+            .filter((area) => area.enabled)
+            .map((area) => area.pincode),
+        }),
       });
       localStorage.setItem("eh_user", JSON.stringify(result.user));
       onComplete(result.user);
@@ -254,6 +268,15 @@ export default function BecomeProviderPage({
                 </MenuItem>
               ))}
             </TextField>
+          </Box>
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>
+              Service locations
+            </Typography>
+            <ServiceAreaEditor
+              areas={values.service_areas}
+              onChange={(areas) => update("service_areas", areas)}
+            />
           </Box>
           <TextField
             label="About your service"

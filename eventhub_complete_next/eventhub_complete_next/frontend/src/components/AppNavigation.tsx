@@ -16,6 +16,7 @@ import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import MenuIcon from "@mui/icons-material/Menu";
 import PersonAddAlt1OutlinedIcon from "@mui/icons-material/PersonAddAlt1Outlined";
 import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
+import PlaceOutlinedIcon from "@mui/icons-material/PlaceOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
@@ -35,12 +36,18 @@ type AppNavigationProps = {
   user: any;
   onLogout: () => void;
   onPage: (page: string) => void;
+  selectedPincode: string;
+  selectedCity: string;
+  onChangeLocation: () => void;
 };
 
 export default function AppNavigation({
   user,
   onLogout,
   onPage,
+  selectedPincode,
+  selectedCity,
+  onChangeLocation,
 }: AppNavigationProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null);
@@ -88,7 +95,9 @@ export default function AppNavigation({
       ? "Event service provider"
       : user?.role === "ADMIN"
         ? "EventHub administrator"
-        : "Make every moment memorable";
+        : user
+          ? "Make every moment memorable"
+          : "";
   const referralLink = user?.referral_code
     ? `${window.location.origin}/?ref=${encodeURIComponent(user.referral_code)}`
     : "";
@@ -111,10 +120,28 @@ export default function AppNavigation({
           className="app-brand-block"
           type="button"
           onClick={() => navigate("home")}
-          aria-label={`EventHub. ${brandTagline}`}
+          aria-label={`EventHub${brandTagline ? `. ${brandTagline}` : ""}`}
         >
           <strong className="app-brand">EventHub</strong>
-          <span className="app-brand-tagline">{brandTagline}</span>
+          {brandTagline && (
+            <span className="app-brand-tagline">{brandTagline}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          className="location-picker-toggle"
+          aria-label={`Change location${selectedCity ? `, ${selectedCity}` : ""}${selectedPincode ? `, PIN code ${selectedPincode}` : ""}`}
+          onClick={onChangeLocation}
+        >
+          <PlaceOutlinedIcon />
+          <span className="location-picker-label location-picker-label-desktop">
+            {selectedPincode
+              ? `${selectedCity ? `${selectedCity} · ` : ""}${selectedPincode}`
+              : "Set location"}
+          </span>
+          <span className="location-picker-label location-picker-label-mobile">
+            {selectedCity || selectedPincode || "Set location"}
+          </span>
         </button>
         <Tooltip title={user ? "Account menu" : "Help and information"}>
           <IconButton

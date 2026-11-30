@@ -6,7 +6,15 @@ import secrets
 
 from sqlalchemy import func
 
-from app.main import Provider, ProviderOffering, SessionLocal, User, pwd
+from app.main import (
+    PostalLocation,
+    Provider,
+    ProviderOffering,
+    ProviderServiceArea,
+    SessionLocal,
+    User,
+    pwd,
+)
 
 
 DEMO_PROVIDERS = [
@@ -101,6 +109,17 @@ JHARKHAND_CITIES = [
     "Jamshedpur",
     "Ranchi",
 ]
+
+DEMO_PRIMARY_PINCODES = {
+    "Bokaro": "827001",
+    "Deoghar": "814112",
+    "Dhanbad": "826001",
+    "Dumka": "814101",
+    "Hazaribagh": "825301",
+    "Jamshedpur": "831001",
+    "Ranchi": "834001",
+    "Bengaluru": "560037",
+}
 
 DEMO_SERVICE_TYPES = [
     "Anchor / Emcee",
@@ -215,6 +234,36 @@ def ensure_demo_offering(session, provider: Provider, starting_price: float) -> 
     )
 
 
+def ensure_demo_service_area(session, provider: Provider) -> None:
+    pincode = DEMO_PRIMARY_PINCODES.get(provider.city)
+    if not pincode:
+        return
+    location = session.get(PostalLocation, pincode)
+    if not location:
+        location = PostalLocation(
+            pincode=pincode,
+            city=provider.city,
+            district=provider.city,
+            state=provider.state,
+        )
+        session.add(location)
+        session.flush()
+    existing = session.query(ProviderServiceArea).filter_by(
+        provider_id=provider.id,
+        pincode=pincode,
+    ).first()
+    if existing:
+        existing.enabled = True
+        return
+    session.add(
+        ProviderServiceArea(
+            provider_id=provider.id,
+            pincode=pincode,
+            enabled=True,
+        )
+    )
+
+
 def seed_demo_providers() -> tuple[int, int]:
     created = 0
     skipped = 0
@@ -302,6 +351,7 @@ def seed_demo_providers() -> tuple[int, int]:
             session.query(Provider).filter(Provider.state == "Jharkhand").all()
         )
         for provider in jharkhand_providers:
+            ensure_demo_service_area(session, provider)
             if provider.provider_type:
                 covered.add((provider.city, provider.provider_type))
             for offering in session.query(ProviderOffering).filter_by(
@@ -341,6 +391,7 @@ def seed_demo_providers() -> tuple[int, int]:
                         existing_provider,
                         DEMO_SERVICE_PRICES[service_type],
                     )
+                    ensure_demo_service_area(session, existing_provider)
                     skipped += 1
                     covered.add((city, service_type))
                     continue
@@ -412,8 +463,22 @@ def seed_demo_providers() -> tuple[int, int]:
                         all_events=False,
                     )
                 )
+                ensure_demo_service_area(session, provider)
                 created += 1
                 covered.add((city, service_type))
+
+        bengaluru_demo_providers = (
+            session.query(Provider)
+            .join(User, Provider.user_id == User.id)
+            .filter(
+                Provider.city == "Bengaluru",
+                Provider.state == "Karnataka",
+                User.email.like("demo-provider-%@eventhub.test"),
+            )
+            .all()
+        )
+        for provider in bengaluru_demo_providers:
+            ensure_demo_service_area(session, provider)
         session.commit()
     return created, skipped
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { CloudUploadOutlined } from "@mui/icons-material";
 import { api } from "../../api/client";
 import {
   isChatSoundEnabled,
@@ -11,8 +12,16 @@ import {
   eventTypes,
 } from "../../eventCategories";
 import { otherServiceCategory, serviceCategories } from "../../serviceCategories";
+import ServiceAreaEditor from "../../components/ServiceAreaEditor";
+import CelebrationImageStrip from "../../components/CelebrationImageStrip";
+import PrivateEventImages from "../../components/PrivateEventImages";
+import type { EventImageAttachment } from "../../components/EventImageStrip";
 import QuoteConversation from "../../components/QuoteConversation";
 import ProviderCustomerChat from "./ProviderCustomerChat";
+
+const maxProviderPortfolioImages = 15;
+
+type ProviderPortfolioImage = EventImageAttachment & { id?: number };
 
 type Offering = {
   title: string;
@@ -61,6 +70,10 @@ export default function ProviderDashboard({
   const [bookings, setBookings] = useState<any[]>([]);
   const [form, setForm] = useState<any>({});
   const [offerings, setOfferings] = useState<Offering[]>([]);
+  const [portfolioImages, setPortfolioImages] = useState<ProviderPortfolioImage[]>([]);
+  const [portfolioLoading, setPortfolioLoading] = useState(false);
+  const [portfolioSaving, setPortfolioSaving] = useState(false);
+  const [portfolioDirty, setPortfolioDirty] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -134,6 +147,27 @@ export default function ProviderDashboard({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (tab !== "profile") return;
+    let active = true;
+    setPortfolioLoading(true);
+    api("/provider/portfolio-images")
+      .then((result) => {
+        if (!active) return;
+        setPortfolioImages(result.images);
+        setPortfolioDirty(false);
+      })
+      .catch((cause: any) => {
+        if (active) setError(cause.message || "Unable to load portfolio photos.");
+      })
+      .finally(() => {
+        if (active) setPortfolioLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
 
   useEffect(() => {
     if (tab !== "messages" || loading) return;
@@ -351,6 +385,70 @@ export default function ProviderDashboard({
     reader.readAsDataURL(file);
   }
 
+  async function addPortfolioImages(files?: FileList | null) {
+    const selectedFiles = Array.from(files || []);
+    if (!selectedFiles.length) return;
+    if (portfolioImages.length + selectedFiles.length > maxProviderPortfolioImages) {
+      setError(`Add up to ${maxProviderPortfolioImages} work photos to your portfolio.`);
+      return;
+    }
+    if (selectedFiles.some((file) => !["image/png", "image/jpeg", "image/webp"].includes(file.type))) {
+      setError("Choose PNG, JPEG, or WebP work photos.");
+      return;
+    }
+    if (selectedFiles.some((file) => file.size > 2 * 1024 * 1024)) {
+      setError("Each work photo must be 2 MB or smaller.");
+      return;
+    }
+    const totalSize = portfolioImages.reduce((total, image) => {
+      const encoded = image.image_data.split(",", 2)[1] || "";
+      const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+      return total + Math.floor((encoded.length * 3) / 4) - padding;
+    }, 0) + selectedFiles.reduce((total, file) => total + file.size, 0);
+    if (totalSize > 8 * 1024 * 1024) {
+      setError("Your portfolio photos must total 8 MB or less.");
+      return;
+    }
+    setError("");
+    try {
+      const images = await Promise.all(selectedFiles.map((file) => new Promise<ProviderPortfolioImage>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") {
+            resolve({ file_name: file.name, image_data: reader.result });
+          } else {
+            reject(new Error(`Unable to read ${file.name}.`));
+          }
+        };
+        reader.onerror = () => reject(new Error(`Unable to read ${file.name}.`));
+        reader.readAsDataURL(file);
+      })));
+      setPortfolioImages((current) => [...current, ...images]);
+      setPortfolioDirty(true);
+    } catch (cause: any) {
+      setError(cause.message || "Unable to read selected work photos.");
+    }
+  }
+
+  async function savePortfolioImages() {
+    setPortfolioSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await api("/provider/portfolio-images", {
+        method: "PUT",
+        body: JSON.stringify({ images: portfolioImages.map(({ file_name, image_data }) => ({ file_name, image_data })) }),
+      });
+      setPortfolioImages(result.images);
+      setPortfolioDirty(false);
+      setMessage("Your work photos are now visible on your public profile.");
+    } catch (cause: any) {
+      setError(cause.message || "Unable to save portfolio photos.");
+    } finally {
+      setPortfolioSaving(false);
+    }
+  }
+
   return (
     <main className="provider-dashboard">
       <header className="provider-dashboard-hero">
@@ -365,7 +463,8 @@ export default function ProviderDashboard({
           </span>
         )}
       </header>
-      <div className="tabs provider-dashboard-tabs" aria-label="Provider dashboard sections">
+      <CelebrationImageStrip label="Event service inspiration" />
+      <div className="tabs provider-dashboard-tabs" aria-label="Provider Dashboard sections">
         {["enquiries", "messages", "notifications", "bookings", "offerings", "profile", "availability"].map((item) => (
           <button
             key={item}
@@ -426,6 +525,11 @@ export default function ProviderDashboard({
                         <p>{request.details}</p>
                       </div>
                     )}
+                    <PrivateEventImages
+                      eventId={request.event_id}
+                      imageCount={request.event_image_count || 0}
+                      label="Private inspiration photos shared with you"
+                    />
                     {request.quote && (
                       <div className="provider-event-quote-summary">
                         <strong>Your total quote: ₹{Number(request.quote.amount).toLocaleString("en-IN")}</strong>
@@ -529,6 +633,11 @@ export default function ProviderDashboard({
                                   <p>{request.details}</p>
                                 </div>
                               )}
+                              <PrivateEventImages
+                                eventId={request.event_id}
+                                imageCount={request.event_image_count || 0}
+                                label="Private inspiration photos shared with you"
+                              />
                               <QuoteConversation
                                 requestId={request.id}
                                 viewerRole="PROVIDER"
@@ -657,7 +766,7 @@ export default function ProviderDashboard({
                   <img className="provider-logo-preview" src={form.logo_data} alt="Business logo preview" />
                 ) : (
                   <span className="provider-logo-placeholder" aria-hidden="true">
-                    {(form.business_name || "E").trim().charAt(0).toUpperCase()}
+                    <img src="/images/default-provider-icon.svg" alt="" />
                   </span>
                 )}
                 <div>
@@ -712,6 +821,21 @@ export default function ProviderDashboard({
                   <label htmlFor="provider-radius">Service radius (km)
                     <input id="provider-radius" type="number" min={1} value={form.service_radius ?? 25} onChange={(event) => setForm({ ...form, service_radius: Number(event.target.value) })} />
                   </label>
+                  <div className="provider-profile-field-wide">
+                    <strong>Service locations</strong>
+                    <ServiceAreaEditor
+                      areas={form.service_areas || []}
+                      onChange={(areas) =>
+                        setForm({
+                          ...form,
+                          service_areas: areas,
+                          service_pincodes: areas
+                            .filter((area) => area.enabled)
+                            .map((area) => area.pincode),
+                        })
+                      }
+                    />
+                  </div>
                   <label htmlFor="provider-experience">Years of experience
                     <input id="provider-experience" type="number" min={0} value={form.years_experience ?? 0} onChange={(event) => setForm({ ...form, years_experience: Number(event.target.value) })} />
                   </label>
@@ -739,6 +863,66 @@ export default function ProviderDashboard({
                       <input id="provider-logo-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void uploadLogo(event.target.files?.[0]); event.target.value = ""; }} />
                       {form.logo_data && <button type="button" onClick={() => setForm({ ...form, logo_data: "" })}>Remove logo</button>}
                     </div>
+                  </div>
+                  <div className="provider-portfolio-editor provider-profile-field-wide">
+                    <div className="provider-portfolio-editor-heading">
+                      <strong>Work photos for your public profile</strong>
+                      <small>Help customers see your quality. Add up to {maxProviderPortfolioImages} PNG, JPEG, or WebP images, up to 2 MB each and 8 MB total.</small>
+                    </div>
+                    {portfolioLoading ? (
+                      <p role="status">Loading portfolio photos...</p>
+                    ) : (
+                      <>
+                        <label
+                          className={`provider-portfolio-dropzone${portfolioImages.length >= maxProviderPortfolioImages ? " is-full" : ""}`}
+                          htmlFor="provider-portfolio-upload"
+                          aria-disabled={portfolioImages.length >= maxProviderPortfolioImages}
+                        >
+                          <CloudUploadOutlined aria-hidden="true" />
+                          <span>{portfolioImages.length >= maxProviderPortfolioImages ? "Gallery is full" : "Choose images to add to your gallery"}</span>
+                          <small>{portfolioImages.length} of {maxProviderPortfolioImages} photos added · PNG, JPEG, or WebP</small>
+                        </label>
+                        <div className="provider-portfolio-editor-grid">
+                          {portfolioImages.map((image, index) => (
+                            <figure key={`${image.file_name}-${index}`} className="provider-portfolio-image">
+                              <img src={image.image_data} alt={image.file_name} loading="lazy" />
+                              <figcaption>{image.file_name}</figcaption>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${image.file_name}`}
+                                onClick={() => {
+                                  setPortfolioImages((current) => current.filter((_, currentIndex) => currentIndex !== index));
+                                  setPortfolioDirty(true);
+                                }}
+                              >
+                                Remove
+                              </button>
+                            </figure>
+                          ))}
+                        </div>
+                        <div className="provider-portfolio-editor-actions">
+                          <input
+                            id="provider-portfolio-upload"
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            multiple
+                            disabled={portfolioImages.length >= maxProviderPortfolioImages}
+                            onChange={(event) => {
+                              void addPortfolioImages(event.target.files);
+                              event.target.value = "";
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={!portfolioDirty || portfolioSaving || portfolioLoading}
+                            onClick={() => void savePortfolioImages()}
+                          >
+                            {portfolioSaving ? "Saving photos..." : "Save work photos"}
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               </section>

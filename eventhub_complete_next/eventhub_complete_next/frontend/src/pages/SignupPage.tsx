@@ -8,8 +8,10 @@ import {
   FormControl,
   FormControlLabel,
   FormHelperText,
+  IconButton,
   InputLabel,
   InputAdornment,
+  ListSubheader,
   ListItemText,
   MenuItem,
   Radio,
@@ -28,10 +30,15 @@ import {
   PersonOutlineRounded,
   PhoneIphoneRounded,
   WorkOutlineRounded,
+  Visibility,
+  VisibilityOff,
 } from "@mui/icons-material";
 import { indiaLocations, indianStates } from "../indiaLocations";
 import { comfortableLanguages } from "../contactPreferences";
 import { otherServiceCategory, serviceCategories } from "../serviceCategories";
+import ServiceAreaEditor, {
+  type ServiceArea,
+} from "../components/ServiceAreaEditor";
 
 export type SignupValues = {
   full_name: string;
@@ -55,12 +62,15 @@ export type SignupValues = {
   state: string;
   city: string;
   service_radius: number;
+  service_pincodes: string[];
+  service_areas: ServiceArea[];
   years_experience: number;
   referral_source: string;
   referral_code: string;
 };
 
 type SignupPageProps = {
+  initialRole?: SignupValues["role"];
   onSignup: (values: SignupValues) => Promise<void>;
   onLogin: () => void;
 };
@@ -87,6 +97,8 @@ const initialValues: SignupValues = {
   state: "",
   city: "",
   service_radius: 25,
+  service_pincodes: [],
+  service_areas: [],
   years_experience: 1,
   referral_source: "",
   referral_code: "",
@@ -109,15 +121,23 @@ const fieldSx = {
   },
 };
 
-export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
+export default function SignupPage({
+  initialRole = "CUSTOMER",
+  onSignup,
+  onLogin,
+}: SignupPageProps) {
   const [values, setValues] = useState<SignupValues>(() => ({
     ...initialValues,
+    role: initialRole,
     referral_code: new URLSearchParams(window.location.search)
       .get("ref")
       ?.trim()
       .toUpperCase() || "",
   }));
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const isProvider = values.role === "PROVIDER";
@@ -158,6 +178,10 @@ export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
     setError("");
     if (values.password !== confirmPassword) {
       setError("Passwords do not match.");
+      return;
+    }
+    if (isProvider && !values.service_areas.some((area) => area.enabled)) {
+      setError("Add at least one active service location.");
       return;
     }
 
@@ -415,6 +439,9 @@ export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
                     <Select
                       labelId="signup-languages-label"
                       multiple
+                      open={languageMenuOpen}
+                      onOpen={() => setLanguageMenuOpen(true)}
+                      onClose={() => setLanguageMenuOpen(false)}
                       value={values.preferred_languages}
                       label="Languages you are comfortable with (optional)"
                       onChange={(event: SelectChangeEvent<string[]>) => {
@@ -429,6 +456,29 @@ export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
                           <ListItemText primary={language} />
                         </MenuItem>
                       ))}
+                      {values.preferred_languages.length > 0 && (
+                        <ListSubheader
+                          disableSticky
+                          component="div"
+                          sx={{
+                            display: "flex",
+                            justifyContent: "flex-end",
+                            borderTop: 1,
+                            borderColor: "divider",
+                            bgcolor: "background.paper",
+                          }}
+                        >
+                          <Button
+                            size="small"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setLanguageMenuOpen(false);
+                            }}
+                          >
+                            Done
+                          </Button>
+                        </ListSubheader>
+                      )}
                     </Select>
                     <FormHelperText>
                       Shared only with providers you contact about an event; you can edit this later.
@@ -438,7 +488,7 @@ export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
               )}
               <TextField
                 label="Password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 required
                 fullWidth
@@ -454,12 +504,24 @@ export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
                         <LockOutlined fontSize="small" />
                       </InputAdornment>
                     ),
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          aria-label={showPassword ? "Hide password" : "Show password"}
+                          onClick={() => setShowPassword((visible) => !visible)}
+                          onMouseDown={(event) => event.preventDefault()}
+                          edge="end"
+                        >
+                          {showPassword ? <VisibilityOff /> : <Visibility />}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
                   },
                 }}
               />
               <TextField
                 label="Confirm password"
-                type="password"
+                type={showConfirmPassword ? "text" : "password"}
                 autoComplete="new-password"
                 required
                 fullWidth
@@ -477,6 +539,24 @@ export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
                     startAdornment: (
                       <InputAdornment position="start">
                         <LockOutlined fontSize="small" />
+                      </InputAdornment>
+                    ),
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          aria-label={
+                            showConfirmPassword
+                              ? "Hide confirm password"
+                              : "Show confirm password"
+                          }
+                          onClick={() =>
+                            setShowConfirmPassword((visible) => !visible)
+                          }
+                          onMouseDown={(event) => event.preventDefault()}
+                          edge="end"
+                        >
+                          {showConfirmPassword ? <VisibilityOff /> : <Visibility />}
+                        </IconButton>
                       </InputAdornment>
                     ),
                   },
@@ -671,6 +751,21 @@ export default function SignupPage({ onSignup, onLogin }: SignupPageProps) {
                     helperText="Distance from your base"
                     sx={fieldSx}
                   />
+                  <Box>
+                    <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>
+                      Service locations
+                    </Typography>
+                    <ServiceAreaEditor
+                      areas={values.service_areas}
+                      onChange={(areas) => {
+                        update("service_areas", areas);
+                        update(
+                          "service_pincodes",
+                          areas.filter((area) => area.enabled).map((area) => area.pincode),
+                        );
+                      }}
+                    />
+                  </Box>
                   <TextField
                     label="Years of experience"
                     type="number"

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" role="img" aria-labelledby="title">
+  <title id="title">Illustration of a festive celebration cake</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#f9e9dc"/>
+      <stop offset="1" stop-color="#f7e4ea"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="360" rx="26" fill="url(#bg)"/>
+  <circle cx="92" cy="87" r="5" fill="#c78935"/><circle cx="385" cy="70" r="7" fill="#9b315a"/>
+  <circle cx="420" cy="154" r="5" fill="#c78935"/><circle cx="64" cy="180" r="7" fill="#9b315a"/>
+  <path d="M111 272h258" stroke="#9b315a" stroke-linecap="round" stroke-width="8"/>
+  <path d="M145 226h190v45H145z" fill="#fffdf9" stroke="#d9a8b8" stroke-width="5"/>
+  <path d="M174 174h132v52H174z" fill="#fffdf9" stroke="#d9a8b8" stroke-width="5"/>
+  <path d="M211 134h58v40h-58z" fill="#fffdf9" stroke="#d9a8b8" stroke-width="5"/>
+  <path d="M146 241c15 14 28-14 43 0s28-14 43 0 28-14 43 0 28-14 43 0 16-10 17-11" fill="none" stroke="#c78935" stroke-linecap="round" stroke-width="6"/>
+  <path d="M240 110c-13-16-4-29 0-35 5 10 16 19 0 35Z" fill="#d7a34d"/>
+  <path d="M239 111v22" stroke="#9b315a" stroke-linecap="round" stroke-width="4"/>
+  <g fill="#d58aa2"><circle cx="192" cy="198" r="6"/><circle cx="288" cy="198" r="6"/><circle cx="164" cy="248" r="6"/><circle cx="316" cy="248" r="6"/></g>
+</svg>

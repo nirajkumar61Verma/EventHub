@@ -1,8 +1,4 @@
 :80 {
-  basic_auth {
-    {$EVENTHUB_GATE_USER} {$EVENTHUB_GATE_HASH}
-  }
-
   @api path /api/*
   handle @api {
     reverse_proxy backend:8000

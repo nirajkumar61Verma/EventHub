@@ -7,6 +7,7 @@ import {
   Language,
   LinkedIn,
   PhoneOutlined,
+  StorefrontOutlined,
   YouTube,
   WhatsApp,
 } from "@mui/icons-material";
@@ -23,6 +24,7 @@ import {
   Typography,
 } from "@mui/material";
 import { api } from "../../api/client";
+import { getProviderServicePincodes } from "./providerPincodes";
 import { eventHubSupportPhone } from "../../contactDetails";
 import { serviceCategories } from "../../serviceCategories";
 import {
@@ -31,6 +33,7 @@ import {
   setChatSoundEnabled,
 } from "../../chatNotifications";
 import CustomerProviderChat from "./CustomerProviderChat";
+import ImageLightboxTile from "../../components/ImageLightboxTile";
 
 type ProviderProfileProps = {
   id: number;
@@ -45,6 +48,18 @@ type ReferralNetwork = {
   referred_providers: { id: number; business_name: string; category: string }[];
 };
 
+type ReviewImage = {
+  file_name: string;
+  image_data: string;
+};
+
+const maxReviewImages = 5;
+const defaultPortfolioImages = [
+  { src: "/images/gallery-inspiration-florals.svg", label: "Floral event styling inspiration" },
+  { src: "/images/gallery-inspiration-stage.svg", label: "Celebration stage inspiration" },
+  { src: "/images/gallery-inspiration-celebration.svg", label: "Celebration detail inspiration" },
+];
+
 export default function ProviderProfile({
   id,
   user,
@@ -53,6 +68,10 @@ export default function ProviderProfile({
   onOpen,
 }: ProviderProfileProps) {
   const [provider, setProvider] = useState<any>();
+  const [portfolioImages, setPortfolioImages] = useState<any[]>([]);
+  const [portfolioLoading, setPortfolioLoading] = useState(false);
+  const [portfolioLoaded, setPortfolioLoaded] = useState(false);
+  const [portfolioError, setPortfolioError] = useState("");
   const [offerings, setOfferings] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
   const [referralNetwork, setReferralNetwork] = useState<ReferralNetwork>({
@@ -62,6 +81,7 @@ export default function ProviderProfile({
   const [referralError, setReferralError] = useState("");
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
+  const [reviewImages, setReviewImages] = useState<ReviewImage[]>([]);
   const [isReviewFormOpen, setIsReviewFormOpen] = useState(false);
   const [isSupportChatOpen, setIsSupportChatOpen] = useState(false);
   const [supportMessages, setSupportMessages] = useState<any[]>([]);
@@ -100,11 +120,33 @@ export default function ProviderProfile({
     setReferralError(referralResult.error);
   }, [id]);
 
+  async function loadPortfolio() {
+    if (portfolioLoaded || portfolioLoading) return;
+    setPortfolioLoading(true);
+    setPortfolioError("");
+    try {
+      const result = await api(`/providers/${id}/portfolio-images`);
+      setPortfolioImages(result.images);
+      setPortfolioLoaded(true);
+    } catch (cause: any) {
+      setPortfolioError(cause.message || "Unable to load this provider's work photos.");
+    } finally {
+      setPortfolioLoading(false);
+    }
+  }
+
   useEffect(() => {
     load().catch((cause: any) =>
       setError(cause.message || "Unable to load provider."),
     );
   }, [load]);
+
+  useEffect(() => {
+    if (!provider || provider.portfolio_image_count <= 0 || portfolioLoaded || portfolioLoading) {
+      return;
+    }
+    void loadPortfolio();
+  }, [portfolioLoaded, portfolioLoading, provider]);
 
   const loadSupportMessages = useCallback(async () => {
     const messages = await api(`/support/messages?provider_id=${id}`);
@@ -206,15 +248,60 @@ export default function ProviderProfile({
     try {
       await api(`/providers/${id}/reviews`, {
         method: "POST",
-        body: JSON.stringify({ rating: Number(rating), comment }),
+        body: JSON.stringify({ rating: Number(rating), comment, images: reviewImages }),
       });
       setMessage("Your rating and comment have been saved.");
       await load();
+      setReviewImages([]);
       setIsReviewFormOpen(false);
     } catch (cause: any) {
       setError(cause.message || "Unable to save your review.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function addReviewImages(files?: FileList | null) {
+    const selectedFiles = Array.from(files || []);
+    if (!selectedFiles.length) return;
+    if (reviewImages.length + selectedFiles.length > maxReviewImages) {
+      setError(`Add up to ${maxReviewImages} photos to your review.`);
+      return;
+    }
+    if (selectedFiles.some((file) => !["image/png", "image/jpeg", "image/webp"].includes(file.type))) {
+      setError("Choose PNG, JPEG, or WebP review photos.");
+      return;
+    }
+    if (selectedFiles.some((file) => file.size > 2 * 1024 * 1024)) {
+      setError("Each review photo must be 2 MB or smaller.");
+      return;
+    }
+    const existingSize = reviewImages.reduce((total, image) => {
+      const encoded = image.image_data.split(",", 2)[1] || "";
+      const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+      return total + Math.floor((encoded.length * 3) / 4) - padding;
+    }, 0);
+    if (existingSize + selectedFiles.reduce((total, file) => total + file.size, 0) > 8 * 1024 * 1024) {
+      setError("Review photos must total 8 MB or less.");
+      return;
+    }
+    setError("");
+    try {
+      const images = await Promise.all(selectedFiles.map((file) => new Promise<ReviewImage>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") {
+            resolve({ file_name: file.name, image_data: reader.result });
+          } else {
+            reject(new Error(`Unable to read ${file.name}.`));
+          }
+        };
+        reader.onerror = () => reject(new Error(`Unable to read ${file.name}.`));
+        reader.readAsDataURL(file);
+      })));
+      setReviewImages((current) => [...current, ...images]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to read selected review photos.");
     }
   }
 
@@ -253,6 +340,7 @@ export default function ProviderProfile({
   }));
   const reviewTotal = reviews.length;
   const averageRating = Number(provider.rating || 0);
+  const servicePincodes = getProviderServicePincodes(provider);
   const contactNumbers = provider.alternate_contact_phone
     ? [{ label: "Public contact number", number: provider.alternate_contact_phone }]
     : [];
@@ -279,7 +367,11 @@ export default function ProviderProfile({
             alt={`${provider.business_name} logo`}
           />
         ) : (
-          <div className="avatar big">{provider.business_name[0]}</div>
+          <img
+            className="provider-logo-public provider-profile-default-image"
+            src="/images/default-provider-icon.svg"
+            alt="Default provider icon"
+          />
         )}
         <div>
           <h1>
@@ -292,6 +384,10 @@ export default function ProviderProfile({
           <p>
             {provider.category} · {provider.city} · {provider.years_experience} years
             experience
+          </p>
+          <p className="provider-profile-service-pincodes">
+            <strong>PIN codes served:</strong>{" "}
+            {servicePincodes.length > 0 ? servicePincodes.join(", ") : "Not provided"}
           </p>
           <p>{provider.description || "Professional event service provider."}</p>
           <h3>
@@ -329,8 +425,62 @@ export default function ProviderProfile({
               Sample links open the social platforms; the provider has not supplied account URLs.
             </p>
           )}
+          <a
+            className="provider-portfolio-link"
+            href="#provider-work-gallery"
+            onClick={() => void loadPortfolio()}
+          >
+            {provider.portfolio_image_count > 0
+              ? `View ${provider.portfolio_image_count} work photo${provider.portfolio_image_count === 1 ? "" : "s"}`
+              : "View gallery examples"}
+          </a>
         </div>
       </div>
+      <section
+        id="provider-work-gallery"
+        className="provider-work-gallery"
+        aria-labelledby="provider-work-gallery-title"
+      >
+        <div className="provider-reviews-heading">
+          <div>
+            <p className="provider-profile-eyebrow">WORK SAMPLES</p>
+            <a className="provider-work-gallery-title-link" href="#provider-work-gallery-images">
+              <h2 id="provider-work-gallery-title">See the quality of their work</h2>
+            </a>
+          </div>
+          <span>
+            {portfolioImages.length > 0
+              ? `${portfolioImages.length} photos`
+              : Number(provider.portfolio_image_count) > 0 ? "Loading photos" : "Examples"}
+          </span>
+        </div>
+        {portfolioLoading && <p role="status">Loading work photos...</p>}
+        {portfolioError && <p role="alert" className="provider-portfolio-error">{portfolioError}</p>}
+        {portfolioImages.length > 0 ? (
+        <div id="provider-work-gallery-images" className="provider-portfolio-grid">
+            {portfolioImages.map((image) => (
+              <figure key={image.id} className="provider-portfolio-image">
+              <ImageLightboxTile src={image.image_data} alt={image.file_name} />
+                <figcaption>{image.file_name}</figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : Number(provider.portfolio_image_count) <= 0 || !Number.isFinite(Number(provider.portfolio_image_count)) ? (
+          <>
+            <p className="provider-gallery-inspiration-note">
+              These EventHub examples are for inspiration only, not this provider&apos;s own work.
+            </p>
+            <div id="provider-work-gallery-images" className="provider-portfolio-grid provider-portfolio-default-grid">
+              {defaultPortfolioImages.map((image) => (
+                <figure key={image.src} className="provider-portfolio-image">
+                  <ImageLightboxTile src={image.src} alt={image.label} />
+                  <figcaption>{image.label}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </>
+        ) : null}
+      </section>
       {offerings.length > 0 && (
         <section className="provider-offerings" aria-labelledby="provider-offerings-title">
           <div className="provider-reviews-heading">
@@ -609,7 +759,7 @@ export default function ProviderProfile({
                         onClick={() => onOpen(referred.id)}
                       >
                         <span className="provider-referral-avatar" aria-hidden="true">
-                          {referred.business_name[0]?.toUpperCase() || "P"}
+                          <StorefrontOutlined />
                         </span>
                         <span>
                           <strong>{referred.business_name}</strong>
@@ -725,6 +875,17 @@ export default function ProviderProfile({
                   </span>
                 </div>
                 <p>{review.comment || "No comment provided."}</p>
+                {review.images?.length > 0 && (
+                  <div className="provider-review-images" aria-label="Photos attached to review">
+                    {review.images.map((image: ReviewImage, index: number) => (
+                      <ImageLightboxTile
+                        key={`${review.id}-${image.file_name}-${index}`}
+                        src={image.image_data}
+                        alt={image.file_name}
+                      />
+                    ))}
+                  </div>
+                )}
               </article>
             ))}
           </div>
@@ -779,6 +940,38 @@ export default function ProviderProfile({
                   onChange={(event) => setComment(event.target.value)}
                   placeholder="Share your experience with this provider"
                 />
+                <div className="provider-review-photo-upload">
+                  <label htmlFor="provider-review-photos">
+                    Add photos to your comment <span>({reviewImages.length}/{maxReviewImages})</span>
+                  </label>
+                  <small>PNG, JPEG, or WebP; up to 2 MB per photo and 8 MB total.</small>
+                  <input
+                    id="provider-review-photos"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    multiple
+                    disabled={reviewImages.length >= maxReviewImages || saving}
+                    onChange={(event) => {
+                      void addReviewImages(event.target.files);
+                      event.target.value = "";
+                    }}
+                  />
+                  <div className="provider-review-image-previews">
+                    {reviewImages.map((image, index) => (
+                      <figure key={`${image.file_name}-${index}`}>
+                        <img src={image.image_data} alt={`Review preview: ${image.file_name}`} />
+                        <figcaption>{image.file_name}</figcaption>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${image.file_name}`}
+                          onClick={() => setReviewImages((current) => current.filter((_, currentIndex) => currentIndex !== index))}
+                        >
+                          Remove
+                        </button>
+                      </figure>
+                    ))}
+                  </div>
+                </div>
                 <button
                   className="primary provider-review-submit"
                   type="submit"

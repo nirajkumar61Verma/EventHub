@@ -4,9 +4,14 @@ import { api } from "../api/client";
 type LoginPageProps = {
   onDone: () => void;
   onSignup: () => void;
+  onPasswordReset: () => void;
 };
 
-export default function LoginPage({ onDone, onSignup }: LoginPageProps) {
+export default function LoginPage({
+  onDone,
+  onSignup,
+  onPasswordReset,
+}: LoginPageProps) {
   const [values, setValues] = useState({ identifier: "", password: "" });
   const [error, setError] = useState("");
 
@@ -52,6 +57,9 @@ export default function LoginPage({ onDone, onSignup }: LoginPageProps) {
         />
         <button className="primary" type="submit">
           Login
+        </button>
+        <button className="link" type="button" onClick={onPasswordReset}>
+          Forgot password?
         </button>
         {error && (
           <p role="alert" className="error">

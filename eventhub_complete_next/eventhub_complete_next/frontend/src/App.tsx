@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Backdrop, Box, CircularProgress, Snackbar } from "@mui/material";
 import { api, subscribeApiFeedback } from "./api/client";
 import AppNavigation from "./components/AppNavigation";
+import LocationDialog, {
+  type PostalLocation,
+} from "./components/LocationDialog";
 import AdminDashboard from "./features/admin/AdminDashboard";
 import PlannerShortlist from "./features/customer/PlannerShortlist";
 import ProviderMarketplace from "./features/marketplace/ProviderMarketplace";
@@ -13,23 +16,60 @@ import ProfilePage, { type ProfileValues } from "./pages/ProfilePage";
 import SettingsPage from "./pages/SettingsPage";
 import SignupPage, { type SignupValues } from "./pages/SignupPage";
 import LoginPage from "./pages/LoginPage";
+import PasswordResetPage from "./pages/PasswordResetPage";
 import HelpPage from "./pages/HelpPage";
 import AboutPage from "./pages/AboutPage";
 import ContactPage from "./pages/ContactPage";
 import HomePage from "./pages/HomePage";
+import PublicEventGalleryPage from "./pages/PublicEventGalleryPage";
 import AppFooter from "./components/AppFooter";
 import SupportChatWidget from "./components/SupportChatWidget";
 
+const DEFAULT_LOCATION: PostalLocation = {
+  pincode: "834001",
+  city: "Ranchi",
+  district: "Ranchi",
+  state: "Jharkhand",
+};
+
 export default function App() {
+  const publicGalleryMatch = window.location.pathname.match(/^\/gallery\/([^/]+)\/?$/);
+  const publicGalleryId = publicGalleryMatch?.[1] || "";
+  const resetToken = new URLSearchParams(window.location.search).get("reset_token") || "";
+  const isReferralSignup =
+    new URLSearchParams(window.location.search).has("ref") &&
+    !localStorage.getItem("eh_token");
+  const [selectedLocation, setSelectedLocation] = useState<PostalLocation>(() => {
+    const saved = localStorage.getItem("eh_location");
+    if (saved) {
+      try {
+        const location = JSON.parse(saved) as PostalLocation;
+        if (/^[1-9][0-9]{5}$/.test(location.pincode)) return location;
+      } catch {
+        localStorage.removeItem("eh_location");
+      }
+    }
+    const pincode = localStorage.getItem("eh_location_pincode") || "";
+    return /^[1-9][0-9]{5}$/.test(pincode)
+      ? { pincode, city: "", district: "", state: "" }
+      : DEFAULT_LOCATION;
+  });
+  const [locationDialogOpen, setLocationDialogOpen] = useState(false);
+  const selectedPincode = selectedLocation.pincode;
+
   const [user, setUser] = useState<any>(() =>
     JSON.parse(localStorage.getItem("eh_user") || "null"),
   );
   const [signupRole, setSignupRole] = useState<SignupValues["role"]>("CUSTOMER");
+  const [initialEventType, setInitialEventType] = useState<string>();
   const [page, setPage] = useState(() =>
-    new URLSearchParams(window.location.search).has("ref") &&
-    !localStorage.getItem("eh_token")
-      ? "signup"
-      : "home",
+    publicGalleryId
+      ? "public-event-gallery"
+      : resetToken
+        ? "password-reset"
+        : isReferralSignup
+          ? "signup"
+          : "home",
   );
   const [marketplaceSearch, setMarketplaceSearch] = useState({
     query: "",
@@ -45,6 +85,27 @@ export default function App() {
     message: string;
     severity: "success" | "error";
   } | null>(null);
+
+  useEffect(() => {
+    if (!selectedPincode || selectedLocation.city) return;
+    api(`/postal-locations/${selectedPincode}`)
+      .then((location: PostalLocation) => {
+        localStorage.setItem("eh_location", JSON.stringify(location));
+        setSelectedLocation(location);
+      })
+      .catch((cause: Error) => {
+        setToast({
+          message: cause.message || "Unable to resolve the saved location.",
+          severity: "error",
+        });
+      });
+  }, [selectedLocation.city, selectedPincode]);
+
+  useEffect(() => {
+    if (!selectedLocation.pincode || !selectedLocation.city) return;
+    localStorage.setItem("eh_location", JSON.stringify(selectedLocation));
+    localStorage.setItem("eh_location_pincode", selectedLocation.pincode);
+  }, [selectedLocation]);
 
   useEffect(
     () =>
@@ -67,15 +128,30 @@ export default function App() {
     return () => window.clearTimeout(timeout);
   }, [pendingRequests]);
 
+  if (page === "public-event-gallery") {
+    return <PublicEventGalleryPage publicId={publicGalleryId} />;
+  }
+
   function startEventRequest(initialProviderId = 0) {
     setRequestProviderId(initialProviderId);
     setPage("event-request");
   }
 
   function logout() {
+    const savedLocation = localStorage.getItem("eh_location");
+    const savedPincode = localStorage.getItem("eh_location_pincode");
     localStorage.clear();
+    if (savedLocation) localStorage.setItem("eh_location", savedLocation);
+    if (savedPincode) localStorage.setItem("eh_location_pincode", savedPincode);
     setUser(null);
     setPage("home");
+  }
+
+  function saveLocation(location: PostalLocation) {
+    localStorage.setItem("eh_location", JSON.stringify(location));
+    localStorage.setItem("eh_location_pincode", location.pincode);
+    setSelectedLocation(location);
+    setLocationDialogOpen(false);
   }
 
   async function signup(values: SignupValues) {
@@ -86,7 +162,13 @@ export default function App() {
     localStorage.setItem("eh_token", data.access_token);
     localStorage.setItem("eh_user", JSON.stringify(data.user));
     setUser(data.user);
-    setPage(pendingProviderId ? "provider-profile" : "home");
+    setPage(
+      pendingProviderId
+        ? "provider-profile"
+        : initialEventType
+          ? "event-request"
+          : "home",
+    );
     setPendingProviderId(0);
   }
 
@@ -113,10 +195,25 @@ export default function App() {
 
   return (
     <>
-      <AppNavigation user={user} onLogout={logout} onPage={setPage} />
+      <AppNavigation
+        user={user}
+        onLogout={logout}
+        onPage={setPage}
+        selectedPincode={selectedPincode}
+        selectedCity={selectedLocation.city}
+        onChangeLocation={() => setLocationDialogOpen(true)}
+      />
+      <LocationDialog
+        open={locationDialogOpen}
+        selectedPincode={selectedPincode}
+        onClose={() => setLocationDialogOpen(false)}
+        onSave={saveLocation}
+      />
       {page === "home" && (
         <HomePage
           user={user}
+          selectedPincode={selectedPincode}
+          selectedCity={selectedLocation.city}
           onSignup={(role) => {
             if (!user) {
               setSignupRole(role);
@@ -136,6 +233,17 @@ export default function App() {
               setPage("signup");
             }
           }}
+          onStartPlanning={(eventType) => {
+            setInitialEventType(eventType);
+            if (["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role)) {
+              setPage("event-request");
+            } else if (!user) {
+              setSignupRole("CUSTOMER");
+              setPage("signup");
+            } else {
+              setPage("providers");
+            }
+          }}
           onLogin={() => setPage("login")}
           onBrowse={() => {
             setMarketplaceSearch({ query: "", service: "" });
@@ -143,6 +251,7 @@ export default function App() {
           }}
           onHelp={() => setPage("help")}
           onAbout={() => setPage("about")}
+          onChangeLocation={() => setLocationDialogOpen(true)}
         />
       )}
       {page === "help" && (
@@ -214,6 +323,10 @@ export default function App() {
         <EventRequestPage
           api={api}
           initialProviderId={requestProviderId || undefined}
+          initialEventType={initialEventType}
+          selectedPincode={selectedPincode}
+          initialCity={selectedLocation.city}
+          initialState={selectedLocation.state}
           onBrowse={() => setPage("providers")}
         />
       )}
@@ -221,6 +334,7 @@ export default function App() {
         ["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role) && editingEventId && (
         <EventRequestPage
           api={api}
+          selectedPincode={selectedPincode}
           eventId={editingEventId}
           onBrowse={() => setPage("customer-dashboard")}
         />
@@ -256,6 +370,13 @@ export default function App() {
             setPendingProviderId(0);
           }}
           onSignup={() => setPage("signup")}
+          onPasswordReset={() => setPage("password-reset")}
+        />
+      )}
+      {(page === "password-reset" || page === "forgot-password") && (
+        <PasswordResetPage
+          token={page === "password-reset" ? resetToken : ""}
+          onLogin={() => setPage("login")}
         />
       )}
       {page === "signup" && (
@@ -299,6 +420,7 @@ export default function App() {
         aria-label="Loading"
       >
         <Box className="app-loading-indicator">
+          <strong className="app-loading-brand">EventHub</strong>
           <CircularProgress
             aria-label="Loading"
             size={42}

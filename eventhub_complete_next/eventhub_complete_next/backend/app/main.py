@@ -2,12 +2,19 @@ from datetime import datetime, timedelta, date
 from enum import Enum
 import base64
 import binascii
+import hashlib
 import json
+import logging
 import os
 import re
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
 import jwt
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import Request as URLRequest, urlopen
+from urllib.error import HTTPError, URLError
 from pwdlib import PasswordHash
 from fastapi import FastAPI, Depends, HTTPException, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +26,15 @@ DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://eventhub:eventhub
 JWT_SECRET = os.getenv("JWT_SECRET", "local-secret")
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@eventhub.local")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin@123")
+FRONTEND_BASE_URL = os.getenv("EVENTHUB_FRONTEND_URL", "http://localhost:5173").rstrip("/")
+TURNSTILE_SECRET_KEY = os.getenv("EVENTHUB_TURNSTILE_SECRET_KEY", "")
+SMTP_HOST = os.getenv("EVENTHUB_SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("EVENTHUB_SMTP_PORT", "587"))
+SMTP_USERNAME = os.getenv("EVENTHUB_SMTP_USERNAME", "")
+SMTP_PASSWORD = os.getenv("EVENTHUB_SMTP_PASSWORD", "")
+SMTP_FROM_EMAIL = os.getenv("EVENTHUB_SMTP_FROM_EMAIL", "")
+SMTP_STARTTLS = os.getenv("EVENTHUB_SMTP_STARTTLS", "true").lower() == "true"
+logger = logging.getLogger(__name__)
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -62,6 +78,15 @@ class UserPreferences(Base):
     marketing_emails: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
+class PasswordResetToken(Base):
+    __tablename__="password_reset_tokens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
 class Category(Base):
     __tablename__="service_categories"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -97,6 +122,12 @@ class Provider(Base):
     state: Mapped[str] = mapped_column(String(100), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     service_radius: Mapped[int] = mapped_column(Integer, default=25)
+    service_pincodes: Mapped[str] = mapped_column(Text, default="[]")
+    service_areas: Mapped[list["ProviderServiceArea"]] = relationship(
+        back_populates="provider",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
     years_experience: Mapped[int] = mapped_column(Integer, default=1)
     starting_price: Mapped[float] = mapped_column(Float, default=0)
     price_unit: Mapped[str] = mapped_column(String(30), default="event")
@@ -105,6 +136,24 @@ class Provider(Base):
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     verification_status: Mapped[str] = mapped_column(String(30), default="PENDING")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class PostalLocation(Base):
+    __tablename__="postal_locations"
+    pincode: Mapped[str] = mapped_column(String(6), primary_key=True)
+    city: Mapped[str] = mapped_column(String(100))
+    district: Mapped[str] = mapped_column(String(100), default="")
+    state: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class ProviderServiceArea(Base):
+    __tablename__="provider_service_areas"
+    __table_args__=(UniqueConstraint("provider_id","pincode",name="uq_provider_service_area_pincode"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider_id: Mapped[int] = mapped_column(ForeignKey("providers.id", ondelete="CASCADE"), index=True)
+    pincode: Mapped[str] = mapped_column(ForeignKey("postal_locations.pincode"), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    provider: Mapped[Provider] = relationship(back_populates="service_areas")
+    location: Mapped[PostalLocation] = relationship(lazy="joined")
 
 class ProviderOffering(Base):
     __tablename__="provider_offerings"
@@ -160,6 +209,31 @@ class Event(Base):
     guests: Mapped[int] = mapped_column(Integer)
     budget: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(30), default="OPEN")
+
+class EventGallery(Base):
+    __tablename__="event_galleries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), unique=True, index=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    image_data: Mapped[str] = mapped_column(Text, default="")
+    album_url: Mapped[str] = mapped_column(String(2000), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class EventImage(Base):
+    __tablename__="event_images"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    file_name: Mapped[str] = mapped_column(String(180))
+    image_data: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class ProviderPortfolioImage(Base):
+    __tablename__="provider_portfolio_images"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider_id: Mapped[int] = mapped_column(ForeignKey("providers.id", ondelete="CASCADE"), index=True)
+    file_name: Mapped[str] = mapped_column(String(180))
+    image_data: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class ProviderNotification(Base):
     __tablename__="provider_notifications"
@@ -239,6 +313,14 @@ class Review(Base):
     report_reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
+class ReviewImage(Base):
+    __tablename__="review_images"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), index=True)
+    file_name: Mapped[str] = mapped_column(String(180))
+    image_data: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
 class Availability(Base):
     __tablename__="provider_availability"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -297,6 +379,16 @@ def validate_preferred_languages(value:list[str])->list[str]:
         raise ValueError("Choose from the supported language list")
     return cleaned
 
+def validate_service_pincodes(value:list[str])->list[str]:
+    pincodes=list(dict.fromkeys(pincode.strip() for pincode in value))
+    if any(not re.fullmatch(r"[1-9][0-9]{5}",pincode) for pincode in pincodes):
+        raise ValueError("Service PIN codes must be valid 6-digit Indian PIN codes")
+    return pincodes
+
+class ProviderServiceAreaIn(BaseModel):
+    pincode:str=Field(pattern=r"^[1-9][0-9]{5}$")
+    enabled:bool=True
+
 class Signup(BaseModel):
     name:str=Field(validation_alias=AliasChoices("full_name","name"))
     email:EmailStr|None=None
@@ -321,6 +413,8 @@ class Signup(BaseModel):
     city:str=""
     state:str=""
     service_radius:int=Field(default=25,ge=1)
+    service_pincodes:list[str]=Field(default_factory=list,max_length=500)
+    service_areas:list[ProviderServiceAreaIn]=Field(default_factory=list,max_length=500)
     years_experience:int=Field(default=1,ge=0)
 
     @field_validator("preferred_contact_method")
@@ -342,6 +436,19 @@ class Signup(BaseModel):
     @classmethod
     def validate_preferred_languages(cls,value):
         return validate_preferred_languages(value)
+
+    @field_validator("service_pincodes")
+    @classmethod
+    def validate_service_pincodes_field(cls,value):
+        return validate_service_pincodes(value)
+
+    @field_validator("service_areas")
+    @classmethod
+    def validate_signup_service_areas(cls,value):
+        codes=[area.pincode for area in value]
+        if len(codes)!=len(set(codes)):
+            raise ValueError("A service PIN code can only be listed once")
+        return value
 
 class ProfileUpdate(BaseModel):
     full_name:str=Field(min_length=1,max_length=120)
@@ -383,6 +490,17 @@ class Login(BaseModel):
         validation_alias=AliasChoices("identifier","email","phone"),
     )
     password:str
+class PasswordResetRequest(BaseModel):
+    email:EmailStr
+    captcha_token:str=Field(min_length=1,max_length=4096)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_reset_email(cls,value):
+        return value.strip().lower() if isinstance(value,str) else value
+class PasswordResetConfirm(BaseModel):
+    token:str=Field(min_length=20,max_length=256)
+    new_password:str=Field(min_length=8,max_length=128)
 class PasswordChange(BaseModel):
     current_password:str=Field(min_length=1)
     new_password:str=Field(min_length=8,max_length=128)
@@ -391,6 +509,88 @@ class NotificationPreferencesIn(BaseModel):
     booking_updates:bool
     shortlist_updates:bool
     marketing_emails:bool
+class EventImageIn(BaseModel):
+    file_name:str=Field(min_length=1,max_length=180)
+    image_data:str=Field(min_length=1,max_length=2_800_000)
+
+    @field_validator("file_name")
+    @classmethod
+    def sanitize_event_image_name(cls,value):
+        name=re.sub(r"[\x00-\x1f/\\]","_",value).strip()
+        if not name:
+            raise ValueError("Each image must have a file name")
+        return name
+
+    @field_validator("image_data")
+    @classmethod
+    def validate_event_image_data(cls,value):
+        try:
+            header,payload=value.split(",",1)
+            mime=header.removeprefix("data:").removesuffix(";base64")
+            if header!=f"data:{mime};base64" or mime not in {"image/png","image/jpeg","image/webp"}:
+                raise ValueError("Unsupported image format")
+            content=base64.b64decode(payload,validate=True)
+        except (ValueError,binascii.Error) as cause:
+            raise ValueError("Event images must be valid PNG, JPEG, or WebP files") from cause
+        if len(content)>2*1024*1024:
+            raise ValueError("Each event image must be 2 MB or smaller")
+        valid_image=(
+            (mime=="image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (mime=="image/jpeg" and content.startswith(b"\xff\xd8\xff"))
+            or (mime=="image/webp" and len(content)>=12 and content[:4]==b"RIFF" and content[8:12]==b"WEBP")
+        )
+        if not valid_image:
+            raise ValueError("Uploaded file content does not match a supported image type")
+        return value
+
+class ProviderPortfolioImageIn(BaseModel):
+    file_name:str=Field(min_length=1,max_length=180)
+    image_data:str=Field(min_length=1,max_length=2_800_000)
+
+    @field_validator("file_name")
+    @classmethod
+    def sanitize_portfolio_image_name(cls,value):
+        name=re.sub(r"[\x00-\x1f/\\]","_",value).strip()
+        if not name:
+            raise ValueError("Each portfolio image must have a file name")
+        return name
+
+    @field_validator("image_data")
+    @classmethod
+    def validate_portfolio_image_data(cls,value):
+        try:
+            header,payload=value.split(",",1)
+            mime=header.removeprefix("data:").removesuffix(";base64")
+            if header!=f"data:{mime};base64" or mime not in {"image/png","image/jpeg","image/webp"}:
+                raise ValueError("Unsupported image format")
+            content=base64.b64decode(payload,validate=True)
+        except (ValueError,binascii.Error) as cause:
+            raise ValueError("Portfolio images must be valid PNG, JPEG, or WebP files") from cause
+        if len(content)>2*1024*1024:
+            raise ValueError("Each portfolio image must be 2 MB or smaller")
+        valid_image=(
+            (mime=="image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (mime=="image/jpeg" and content.startswith(b"\xff\xd8\xff"))
+            or (mime=="image/webp" and len(content)>=12 and content[:4]==b"RIFF" and content[8:12]==b"WEBP")
+        )
+        if not valid_image:
+            raise ValueError("Uploaded file content does not match a supported image type")
+        return value
+
+class ProviderPortfolioIn(BaseModel):
+    images:list[ProviderPortfolioImageIn]=Field(default_factory=list,max_length=15)
+
+    @field_validator("images")
+    @classmethod
+    def validate_total_portfolio_size(cls,value):
+        total_size=sum(
+            len(base64.b64decode(image.image_data.split(",",1)[1],validate=True))
+            for image in value
+        )
+        if total_size>8*1024*1024:
+            raise ValueError("Provider portfolio images must total 8 MB or less")
+        return value
+
 class EventRequestIn(BaseModel):
     event_type:str=Field(min_length=1,max_length=100)
     city:str=Field(min_length=1,max_length=100)
@@ -402,6 +602,56 @@ class EventRequestIn(BaseModel):
     services:list[str]=Field(default_factory=list,max_length=20)
     venue:str=Field(default="",max_length=300)
     details:str=Field(default="",max_length=4000)
+    publish_gallery:bool=False
+    gallery_image:str=Field(default="",max_length=3_000_000)
+    album_url:str=Field(default="",max_length=2000)
+    event_images:list[EventImageIn]=Field(default_factory=list,max_length=8)
+
+    @field_validator("event_images")
+    @classmethod
+    def validate_total_event_images(cls,value):
+        total_size=sum(
+            len(base64.b64decode(image.image_data.split(",",1)[1],validate=True))
+            for image in value
+        )
+        if total_size>8*1024*1024:
+            raise ValueError("Event inspiration images must total 8 MB or less")
+        return value
+
+    @field_validator("gallery_image")
+    @classmethod
+    def validate_gallery_image(cls,value):
+        if not value:
+            return ""
+        try:
+            header,payload=value.split(",",1)
+            mime=header.removeprefix("data:").removesuffix(";base64")
+            if header!=f"data:{mime};base64" or mime not in {"image/png","image/jpeg","image/webp"}:
+                raise ValueError("Unsupported image format")
+            content=base64.b64decode(payload,validate=True)
+        except (ValueError,binascii.Error):
+            raise ValueError("Gallery image must be a valid PNG, JPEG, or WebP image")
+        if len(content)>2*1024*1024:
+            raise ValueError("Gallery image must be 2 MB or smaller")
+        valid_image=(
+            (mime=="image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (mime=="image/jpeg" and content.startswith(b"\xff\xd8\xff"))
+            or (mime=="image/webp" and len(content)>=12 and content[:4]==b"RIFF" and content[8:12]==b"WEBP")
+        )
+        if not valid_image:
+            raise ValueError("Uploaded file content does not match a supported image type")
+        return value
+
+    @field_validator("album_url")
+    @classmethod
+    def validate_album_url(cls,value):
+        value=value.strip()
+        if not value:
+            return ""
+        parsed=urlsplit(value)
+        if parsed.scheme not in {"https","http"} or not parsed.netloc or any(char.isspace() for char in value):
+            raise ValueError("Album link must be a valid HTTP or HTTPS URL")
+        return value
 class CustomerEventUpdateIn(BaseModel):
     event_type:str=Field(min_length=1,max_length=100)
     city:str=Field(min_length=1,max_length=100)
@@ -422,6 +672,8 @@ class ProviderIn(BaseModel):
     description:str=Field(default="",max_length=4000)
     years_experience:int=Field(default=1,ge=0)
     service_radius:int=Field(default=25,ge=1)
+    service_pincodes:list[str]=Field(default_factory=list,max_length=500)
+    service_areas:list[ProviderServiceAreaIn]=Field(default_factory=list,max_length=500)
     starting_price:float=Field(default=0,ge=0,allow_inf_nan=False)
     price_unit:str=Field(default="event",max_length=30)
     business_title:str=Field(default="",max_length=180)
@@ -438,6 +690,24 @@ class ProviderIn(BaseModel):
         if isinstance(value,str) and not value.strip():
             return None
         return value
+
+    @field_validator("service_pincodes")
+    @classmethod
+    def validate_service_pincodes_field(cls,value):
+        return validate_service_pincodes(value)
+
+    @field_validator("service_areas")
+    @classmethod
+    def validate_provider_service_areas(cls,value):
+        codes=[area.pincode for area in value]
+        if len(codes)!=len(set(codes)):
+            raise ValueError("A service PIN code can only be listed once")
+        return value
+
+    @field_validator("service_pincodes")
+    @classmethod
+    def validate_service_pincodes(cls,value):
+        return validate_service_pincodes(value)
 class ProviderOfferingIn(BaseModel):
     title:str=Field(min_length=1,max_length=120)
     category:str=Field(default="Service",min_length=1,max_length=60)
@@ -515,9 +785,32 @@ class QuoteNegotiationMessageIn(BaseModel):
 class ReviewIn(BaseModel):
     rating:float=Field(ge=1,le=5); quality:float=Field(ge=1,le=5); professionalism:float=Field(ge=1,le=5)
     communication:float=Field(ge=1,le=5); value:float=Field(ge=1,le=5); timeliness:float=Field(ge=1,le=5); comment:str=""
+    images:list[ProviderPortfolioImageIn]=Field(default_factory=list,max_length=5)
+
+    @field_validator("images")
+    @classmethod
+    def validate_review_image_total(cls,value):
+        if sum(
+            len(base64.b64decode(image.image_data.split(",",1)[1],validate=True))
+            for image in value
+        )>8*1024*1024:
+            raise ValueError("Review images must total 8 MB or less")
+        return value
+
 class ProviderReviewIn(BaseModel):
     rating:float=Field(ge=1,le=5)
     comment:str=Field(default="",max_length=2000)
+    images:list[ProviderPortfolioImageIn]=Field(default_factory=list,max_length=5)
+
+    @field_validator("images")
+    @classmethod
+    def validate_review_image_total(cls,value):
+        if sum(
+            len(base64.b64decode(image.image_data.split(",",1)[1],validate=True))
+            for image in value
+        )>8*1024*1024:
+            raise ValueError("Review images must total 8 MB or less")
+        return value
 class PlannerShortlistIn(BaseModel):
     provider_id:int
     note:str=Field(default="",max_length=2000)
@@ -551,6 +844,7 @@ def startup():
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_referral_code ON users (referral_code)"))
         connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS provider_type VARCHAR(120) NOT NULL DEFAULT 'General Events'"))
         connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS service_radius INTEGER NOT NULL DEFAULT 25"))
+        connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS service_pincodes TEXT NOT NULL DEFAULT '[]'"))
         connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS state VARCHAR(100) NOT NULL DEFAULT ''"))
         connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS business_title VARCHAR(180) NOT NULL DEFAULT ''"))
         connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS contact_email VARCHAR(255)"))
@@ -614,6 +908,16 @@ def signup(x:Signup,s:Session=Depends(db)):
     if any(normalize_login_phone(existing_phone[0])==phone_digits for existing_phone in existing_phones):
         raise HTTPException(409,"Mobile number already registered")
     role="PROVIDER" if x.role.upper()=="PROVIDER" else "CUSTOMER"
+    if role=="PROVIDER":
+        if not x.city.strip() or not x.state.strip():
+            raise HTTPException(422,"Provider location requires a city and state")
+        has_active_service_area = (
+            any(area.enabled for area in x.service_areas)
+            if x.service_areas
+            else bool(x.service_pincodes)
+        )
+        if not has_active_service_area:
+            raise HTTPException(422,"Enter at least one active service PIN code")
     referral_source=x.referral_source.strip()
     allowed_referral_sources={"Service provider","Customer referral","Social media","Search engine","EventHub website","Friend or family","Other"}
     if referral_source and referral_source not in allowed_referral_sources:
@@ -641,6 +945,7 @@ def signup(x:Signup,s:Session=Depends(db)):
             "youtube_url":validate_social_url(x.youtube_url,"YouTube"),
             "linkedin_url":validate_social_url(x.linkedin_url,"LinkedIn"),
             "website_url":validate_social_url(x.website_url,"Website"),
+            "service_pincodes":json.dumps(x.service_pincodes),
         }
     u=User(
         name=x.name,
@@ -672,7 +977,10 @@ def signup(x:Signup,s:Session=Depends(db)):
             service_radius=x.service_radius,
             years_experience=x.years_experience,
         )
-        s.add(p); s.commit()
+        s.add(p)
+        s.flush()
+        sync_provider_service_areas(s,p,x.service_areas,x.service_pincodes)
+        s.commit()
     return {"access_token":token(u),"user":{"id":u.id,"name":u.name,"full_name":u.name,"email":u.email,"phone":u.phone,"alternate_contact_phone":u.alternate_contact_phone,"preferred_contact_method":u.preferred_contact_method,"preferred_languages":x.preferred_languages,"city":u.city,"state":u.state,"role":u.role,"active":u.active,"email_verified":u.email_verified,"referral_code":u.referral_code,"created_at":u.created_at.isoformat()}}
 
 @app.post("/api/v1/auth/login")
@@ -693,6 +1001,119 @@ def login(x:Login,s:Session=Depends(db)):
     if not u.active: raise HTTPException(403,"Account is disabled")
     referral_code=ensure_referral_code(u,s)
     return {"access_token":token(u),"user":{"id":u.id,"name":u.name,"full_name":u.name,"email":u.email,"phone":u.phone,"alternate_contact_phone":u.alternate_contact_phone,"preferred_contact_method":u.preferred_contact_method,"preferred_languages":json.loads(u.preferred_languages or "[]"),"city":u.city,"state":u.state,"role":u.role,"active":u.active,"email_verified":u.email_verified,"referral_code":referral_code,"created_at":u.created_at.isoformat()}}
+
+def verify_turnstile(captcha_token:str):
+    if not TURNSTILE_SECRET_KEY:
+        raise HTTPException(503,"Password recovery CAPTCHA is not configured.")
+    payload={"secret":TURNSTILE_SECRET_KEY,"response":captcha_token}
+    request=URLRequest(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        data=urlencode(payload).encode(),
+        headers={"Content-Type":"application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urlopen(request,timeout=8) as response:
+            result=json.loads(response.read().decode())
+    except (HTTPError,URLError,TimeoutError,ValueError) as cause:
+        logger.exception("Turnstile verification request failed")
+        raise HTTPException(503,"CAPTCHA verification is temporarily unavailable.") from cause
+    if (
+        not isinstance(result,dict)
+        or not result.get("success")
+        or result.get("action")!="password_reset"
+    ):
+        raise HTTPException(400,"Please complete the CAPTCHA challenge and try again.")
+
+def password_reset_email_configured():
+    if not SMTP_HOST or not SMTP_FROM_EMAIL:
+        raise HTTPException(503,"Password recovery email delivery is not configured.")
+
+def send_password_reset_email(email:str,reset_url:str):
+    message=EmailMessage()
+    message["Subject"]="Reset your EventHub password"
+    message["From"]=SMTP_FROM_EMAIL
+    message["To"]=email
+    message.set_content(
+        "We received a request to reset your EventHub password.\n\n"
+        f"Use this one-time link within 30 minutes:\n{reset_url}\n\n"
+        "If you did not request this change, you can ignore this email."
+    )
+    context=ssl.create_default_context()
+    with smtplib.SMTP(SMTP_HOST,SMTP_PORT,timeout=10) as smtp:
+        if SMTP_STARTTLS:
+            smtp.starttls(context=context)
+        if SMTP_USERNAME:
+            smtp.login(SMTP_USERNAME,SMTP_PASSWORD)
+        smtp.send_message(message)
+
+@app.post("/api/v1/auth/password-reset/request")
+def request_password_reset(x:PasswordResetRequest,s:Session=Depends(db)):
+    verify_turnstile(x.captcha_token)
+    password_reset_email_configured()
+    now=datetime.utcnow()
+    generic_response={
+        "message":"If an account exists for that email, a password reset link will be sent shortly."
+    }
+    user=s.query(User).filter(
+        func.lower(User.email)==str(x.email).lower(),
+    ).with_for_update().first()
+    if not user or not user.email:
+        return generic_response
+    recently_requested=s.query(PasswordResetToken.id).filter(
+        PasswordResetToken.user_id==user.id,
+        PasswordResetToken.created_at>=now-timedelta(minutes=1),
+    ).first()
+    if recently_requested:
+        return generic_response
+    for existing in s.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id==user.id,
+        PasswordResetToken.used_at.is_(None),
+    ):
+        existing.used_at=now
+    raw_token=secrets.token_urlsafe(32)
+    reset_token=PasswordResetToken(
+        user_id=user.id,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        created_at=now,
+        expires_at=now+timedelta(minutes=30),
+    )
+    s.add(reset_token)
+    s.commit()
+    reset_url=f"{FRONTEND_BASE_URL}/?reset_token={quote(raw_token)}"
+    try:
+        send_password_reset_email(user.email,reset_url)
+    except (OSError,smtplib.SMTPException,ssl.SSLError):
+        logger.exception("Password reset email delivery failed")
+        reset_token.used_at=datetime.utcnow()
+        s.commit()
+        return generic_response
+    return generic_response
+
+@app.post("/api/v1/auth/password-reset/confirm")
+def confirm_password_reset(x:PasswordResetConfirm,s:Session=Depends(db)):
+    token_hash=hashlib.sha256(x.token.encode()).hexdigest()
+    reset_token=s.query(PasswordResetToken).filter(
+        PasswordResetToken.token_hash==token_hash,
+    ).with_for_update().first()
+    now=datetime.utcnow()
+    if (
+        not reset_token
+        or reset_token.used_at is not None
+        or reset_token.expires_at<=now
+    ):
+        raise HTTPException(400,"This password reset link is invalid or has expired.")
+    user=s.get(User,reset_token.user_id)
+    if not user or not user.active:
+        raise HTTPException(400,"This password reset link is invalid or has expired.")
+    user.password_hash=pwd.hash(x.new_password)
+    for outstanding in s.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id==user.id,
+        PasswordResetToken.used_at.is_(None),
+    ):
+        outstanding.used_at=now
+    s.commit()
+    return {"message":"Your password has been reset. You can now sign in."}
 
 def user_profile_json(u:User):
     return {
@@ -799,10 +1220,34 @@ def change_password(x:PasswordChange,u=Depends(current_user),s:Session=Depends(d
     return {"updated":True}
 
 @app.get("/api/v1/providers")
-def providers(q:str="",city:str="",category:str="",verified:bool|None=None,s:Session=Depends(db)):
+def providers(q:str="",city:str="",state:str="",category:str="",verified:bool|None=None,pincode:str="",s:Session=Depends(db)):
     rows=s.query(Provider).join(User,Provider.user_id==User.id).filter(User.active.is_(True)).all()
+    if pincode and not re.fullmatch(r"[1-9][0-9]{5}",pincode):
+        raise HTTPException(422,"Enter a valid 6-digit Indian PIN code")
+    if pincode or city or state:
+        city_key=city.strip().casefold()
+        city_aliases={
+            "delhi":{"delhi","new delhi"},
+            "new delhi":{"delhi","new delhi"},
+            "bangalore":{"bangalore","bengaluru","bangalore north"},
+            "bengaluru":{"bangalore","bengaluru","bangalore north"},
+            "bangalore north":{"bangalore","bengaluru","bangalore north"},
+            "hazaribagh":{"hazaribagh","hazaribag"},
+            "hazaribag":{"hazaribagh","hazaribag"},
+        }
+        requested_cities=city_aliases.get(city_key,{city_key}) if city_key else set()
+        requested_states={state.strip().casefold()} if state.strip() else set()
+        rows=[
+            provider for provider in rows
+            if any(
+                (not pincode or area.pincode==pincode)
+                and area.enabled
+                and (not requested_cities or area.location.city.strip().casefold() in requested_cities)
+                and (not requested_states or area.location.state.strip().casefold() in requested_states)
+                for area in provider.service_areas
+            )
+        ]
     if q: rows=[p for p in rows if q.lower() in (p.business_name+" "+p.description).lower()]
-    if city: rows=[p for p in rows if p.city.lower()==city.lower()]
     if verified is not None: rows=[p for p in rows if p.verified==verified]
     if not rows:
         return []
@@ -824,8 +1269,18 @@ def providers(q:str="",city:str="",category:str="",verified:bool|None=None,s:Ses
                 for offer in offerings_by_provider.get(p.id,[])
             )
         ]
+    portfolio_counts=dict(s.query(
+        ProviderPortfolioImage.provider_id,
+        func.count(ProviderPortfolioImage.id),
+    ).filter(
+        ProviderPortfolioImage.provider_id.in_([provider.id for provider in rows])
+    ).group_by(ProviderPortfolioImage.provider_id).all()) if rows else {}
     return [
-        {**provider_json(p),"offerings":offerings_by_provider.get(p.id,[])}
+        {
+            **provider_json(p),
+            "portfolio_image_count":portfolio_counts.get(p.id,0),
+            "offerings":offerings_by_provider.get(p.id,[]),
+        }
         for p in rows
     ]
 
@@ -833,7 +1288,24 @@ def providers(q:str="",city:str="",category:str="",verified:bool|None=None,s:Ses
 def provider(pid:int,s:Session=Depends(db)):
     p=s.get(Provider,pid)
     if not p or not s.query(User).filter_by(id=p.user_id,active=True).first(): raise HTTPException(404,"Provider not found")
-    return provider_json(p,include_logo=True)
+    portfolio_image_count=s.query(ProviderPortfolioImage.id).filter_by(provider_id=p.id).count()
+    return {
+        **provider_json(p,include_logo=True),
+        "portfolio_image_count":portfolio_image_count,
+    }
+
+@app.get("/api/v1/providers/{pid}/portfolio-images")
+def public_provider_portfolio(pid:int,s:Session=Depends(db)):
+    provider=s.get(Provider,pid)
+    if not provider or not s.query(User).filter_by(id=provider.user_id,active=True).first():
+        raise HTTPException(404,"Provider not found")
+    images=s.query(ProviderPortfolioImage).filter_by(provider_id=pid).order_by(
+        ProviderPortfolioImage.id.asc()
+    ).all()
+    return {"images":[
+        {"id":image.id,"file_name":image.file_name,"image_data":image.image_data}
+        for image in images
+    ]}
 
 @app.get("/api/v1/providers/{pid}/referrals")
 def provider_referrals(pid:int,s:Session=Depends(db)):
@@ -915,13 +1387,117 @@ def validate_logo_data(value:str)->str:
     return value
 
 def provider_json(p,include_logo=False):
+    service_areas=[
+        {
+            "pincode":area.pincode,
+            "city":area.location.city,
+            "district":area.location.district,
+            "state":area.location.state,
+            "enabled":area.enabled,
+        }
+        for area in p.service_areas
+    ]
+    enabled_pincodes=[
+        area["pincode"] for area in service_areas if area["enabled"]
+    ]
+    if not service_areas:
+        enabled_pincodes=json.loads(p.service_pincodes or "[]")
     return {"id":p.id,"business_name":p.business_name,"category":p.category,"city":p.city,"state":p.state,"description":p.description,
             "business_title":p.business_title,"contact_email":p.contact_email,"contact_phone":"",
             "alternate_contact_phone":p.alternate_contact_phone,
             "instagram_url":p.instagram_url,"facebook_url":p.facebook_url,"youtube_url":p.youtube_url,
             "linkedin_url":p.linkedin_url,"website_url":p.website_url,
-            "provider_type":p.provider_type,"service_radius":p.service_radius,"years_experience":p.years_experience,"starting_price":p.starting_price,"price_unit":p.price_unit,
+            "provider_type":p.provider_type,"service_radius":p.service_radius,"service_pincodes":enabled_pincodes,"service_areas":service_areas,"years_experience":p.years_experience,"starting_price":p.starting_price,"price_unit":p.price_unit,
             "logo_data":p.logo_data if include_logo else "","rating":p.rating,"review_count":p.review_count,"verified":p.verified,"verification_status":p.verification_status}
+
+@app.get("/api/v1/provider/portfolio-images")
+def provider_portfolio(u=Depends(current_user),s:Session=Depends(db)):
+    if u.role not in {"PROVIDER","CUSTOMER_PROVIDER"}:
+        raise HTTPException(403,"Provider role required")
+    provider=s.query(Provider).filter_by(user_id=u.id).first()
+    if not provider:
+        raise HTTPException(404,"Provider profile not found")
+    images=s.query(ProviderPortfolioImage).filter_by(provider_id=provider.id).order_by(
+        ProviderPortfolioImage.id.asc()
+    ).all()
+    return {"images":[
+        {"id":image.id,"file_name":image.file_name,"image_data":image.image_data}
+        for image in images
+    ]}
+
+@app.put("/api/v1/provider/portfolio-images")
+def update_provider_portfolio(
+    x:ProviderPortfolioIn,
+    u=Depends(current_user),
+    s:Session=Depends(db),
+):
+    if u.role not in {"PROVIDER","CUSTOMER_PROVIDER"}:
+        raise HTTPException(403,"Provider role required")
+    provider=s.query(Provider).filter_by(user_id=u.id).first()
+    if not provider:
+        raise HTTPException(404,"Provider profile not found")
+    s.query(ProviderPortfolioImage).filter_by(provider_id=provider.id).delete(
+        synchronize_session=False
+    )
+    images=[
+        ProviderPortfolioImage(
+            provider_id=provider.id,
+            file_name=image.file_name,
+            image_data=image.image_data,
+        )
+        for image in x.images
+    ]
+    s.add_all(images)
+    s.commit()
+    return {"images":[
+        {"id":image.id,"file_name":image.file_name,"image_data":image.image_data}
+        for image in images
+    ]}
+
+def sync_provider_service_areas(
+    s:Session,
+    provider:Provider,
+    submitted_areas:list[ProviderServiceAreaIn],
+    legacy_pincodes:list[str],
+):
+    desired={}
+    if submitted_areas:
+        for item in submitted_areas:
+            if item.pincode in desired:
+                raise HTTPException(422,"A service PIN code can only be listed once")
+            desired[item.pincode]=item.enabled
+    else:
+        desired={pincode:True for pincode in validate_service_pincodes(legacy_pincodes)}
+    locations={
+        location.pincode:location
+        for location in s.query(PostalLocation).filter(
+            PostalLocation.pincode.in_(list(desired))
+        ).all()
+    } if desired else {}
+    missing=sorted(set(desired)-set(locations))
+    if missing:
+        raise HTTPException(
+            422,
+            f"Look up PIN code {missing[0]} before adding it to your service area",
+        )
+    existing={area.pincode:area for area in provider.service_areas}
+    for pincode,area in existing.items():
+        if pincode not in desired:
+            s.delete(area)
+    for pincode,enabled in desired.items():
+        if pincode in existing:
+            existing[pincode].enabled=enabled
+        else:
+            provider.service_areas.append(
+                ProviderServiceArea(
+                    pincode=pincode,
+                    enabled=enabled,
+                    location=locations[pincode],
+                )
+            )
+    provider.service_pincodes=json.dumps(
+        [pincode for pincode,enabled in desired.items() if enabled]
+    )
 
 def provider_offering_json(offer:ProviderOffering):
     return {
@@ -1101,11 +1677,19 @@ def update_provider(x:ProviderIn,u=Depends(current_user),s:Session=Depends(db)):
     if u.role not in {"PROVIDER","CUSTOMER_PROVIDER"}: raise HTTPException(403,"Provider role required")
     p=s.query(Provider).filter_by(user_id=u.id).first()
     if not p: raise HTTPException(404,"Provider profile not found")
-    data=x.model_dump(exclude={"contact_email","contact_phone","alternate_contact_phone"})
+    has_active_service_area = (
+        any(area.enabled for area in x.service_areas)
+        if x.service_areas
+        else bool(x.service_pincodes)
+    )
+    if not has_active_service_area:
+        raise HTTPException(422,"Keep at least one active service PIN code on your profile")
+    data=x.model_dump(exclude={"contact_email","contact_phone","alternate_contact_phone","service_pincodes","service_areas"})
     data["logo_data"]=validate_logo_data(data["logo_data"])
     for field,platform in (("instagram_url","Instagram"),("facebook_url","Facebook"),("youtube_url","YouTube"),("linkedin_url","LinkedIn"),("website_url","Website")):
         data[field]=validate_social_url(data[field],platform)
     for k,v in data.items(): setattr(p,k,v)
+    sync_provider_service_areas(s,p,x.service_areas,x.service_pincodes)
     p.contact_email=str(x.contact_email).lower() if x.contact_email else None
     p.contact_phone=u.phone
     if x.alternate_contact_phone is not None:
@@ -1129,7 +1713,15 @@ def create_provider_profile(x:ProviderIn,u=Depends(current_user),s:Session=Depen
     u.alternate_contact_phone=(x.alternate_contact_phone or "").strip() or None
     if not data["business_name"] or not data["category"] or not data["city"] or not data["state"]:
         raise HTTPException(400,"Business name, service, city, and state are required")
+    has_active_service_area = (
+        any(area.enabled for area in x.service_areas)
+        if x.service_areas
+        else bool(x.service_pincodes)
+    )
+    if not has_active_service_area:
+        raise HTTPException(422,"Add at least one active service PIN code")
     data["logo_data"]=validate_logo_data(data["logo_data"])
+    data["service_pincodes"]=json.dumps(data["service_pincodes"])
     for field,platform in (("instagram_url","Instagram"),("facebook_url","Facebook"),("youtube_url","YouTube"),("linkedin_url","LinkedIn"),("website_url","Website")):
         data[field]=validate_social_url(data[field],platform)
     provider=Provider(
@@ -1151,6 +1743,7 @@ def create_provider_profile(x:ProviderIn,u=Depends(current_user),s:Session=Depen
         state=data["state"],
         description=data["description"].strip(),
         service_radius=data["service_radius"],
+        service_pincodes=data["service_pincodes"],
         years_experience=data["years_experience"],
         starting_price=data["starting_price"],
         price_unit=data["price_unit"].strip() or "event",
@@ -1161,6 +1754,8 @@ def create_provider_profile(x:ProviderIn,u=Depends(current_user),s:Session=Depen
     u.city=data["city"]
     u.state=data["state"]
     s.add(provider)
+    s.flush()
+    sync_provider_service_areas(s,provider,x.service_areas,x.service_pincodes)
     s.commit()
     s.refresh(provider)
     s.refresh(u)
@@ -1175,6 +1770,124 @@ def get_provider_profile(u=Depends(current_user),s:Session=Depends(db)):
     p=s.query(Provider).filter_by(user_id=u.id).first()
     if not p: raise HTTPException(404,"Provider profile not found")
     return provider_json(p,include_logo=True)
+
+@app.get("/api/v1/postal-locations/search")
+def search_postal_locations(q:str=Query(min_length=2,max_length=80),s:Session=Depends(db)):
+    query=q.strip()
+    if len(query)<2:
+        raise HTTPException(422,"Enter at least 2 characters of a city name")
+    postal_query={
+        "bengaluru":"Bangalore",
+        "bombay":"Mumbai",
+        "madras":"Chennai",
+        "calcutta":"Kolkata",
+        "mysore":"Mysuru",
+        "cochin":"Kochi",
+        "gurgaon":"Gurugram",
+        "allahabad":"Prayagraj",
+    }.get(query.casefold(),query)
+    locations=s.query(PostalLocation).filter(
+        (PostalLocation.city.ilike(f"%{postal_query}%"))
+        | (PostalLocation.district.ilike(f"%{postal_query}%"))
+    ).order_by(PostalLocation.city,PostalLocation.state,PostalLocation.pincode).limit(25).all()
+    if locations:
+        return [
+            {
+                "pincode":location.pincode,
+                "city":location.city,
+                "district":location.district,
+                "state":location.state,
+            }
+            for location in locations
+        ]
+    try:
+        with urlopen(
+            f"https://api.postalpincode.in/postoffice/{quote(postal_query,safe='')}",
+            timeout=8,
+        ) as response:
+            result=json.loads(response.read(1_000_000))
+    except (HTTPError,URLError,TimeoutError,OSError,json.JSONDecodeError) as error:
+        raise HTTPException(502,"City lookup is temporarily unavailable") from error
+    offices=(
+        result[0].get("PostOffice")
+        if isinstance(result,list) and result and result[0].get("Status")=="Success"
+        else None
+    )
+    matches={}
+    for office in offices or []:
+        pincode=str(office.get("Pincode") or "")
+        if (
+            office.get("Country")!="India"
+            or not re.fullmatch(r"[1-9][0-9]{5}",pincode)
+        ):
+            continue
+        city=(office.get("Block") or office.get("Name") or "").strip()
+        state=(office.get("State") or "").strip()
+        if city and state and pincode not in matches:
+            matches[pincode]={
+                "pincode":pincode,
+                "city":city,
+                "district":(office.get("District") or "").strip(),
+                "state":state,
+            }
+    if not matches:
+        raise HTTPException(404,"No Indian city or postal locations matched that search")
+    return sorted(
+        matches.values(),
+        key=lambda location:(location["city"].casefold(),location["state"].casefold(),location["pincode"]),
+    )[:25]
+
+@app.get("/api/v1/postal-locations/{pincode}")
+def postal_location(pincode:str,s:Session=Depends(db)):
+    if not re.fullmatch(r"[1-9][0-9]{5}",pincode):
+        raise HTTPException(422,"Enter a valid 6-digit Indian PIN code")
+    location=s.get(PostalLocation,pincode)
+    if location:
+        return {
+            "pincode":location.pincode,
+            "city":location.city,
+            "district":location.district,
+            "state":location.state,
+        }
+    try:
+        with urlopen(
+            f"https://api.postalpincode.in/pincode/{pincode}",
+            timeout=8,
+        ) as response:
+            result=json.loads(response.read(1_000_000))
+    except (HTTPError,URLError,TimeoutError,OSError,json.JSONDecodeError) as error:
+        raise HTTPException(502,"PIN-code lookup is temporarily unavailable") from error
+    offices=(
+        result[0].get("PostOffice")
+        if isinstance(result,list) and result and result[0].get("Status")=="Success"
+        else None
+    )
+    offices=[office for office in offices or [] if office.get("Country")=="India"]
+    if not offices:
+        raise HTTPException(404,"No Indian postal location was found for this PIN code")
+    office=next(
+        (item for item in offices if item.get("DeliveryStatus")=="Delivery"),
+        offices[0],
+    )
+    city=(office.get("Block") or office.get("Name") or "").strip()
+    district=(office.get("District") or "").strip()
+    state=(office.get("State") or "").strip()
+    if not city or not state:
+        raise HTTPException(502,"The postal directory returned incomplete location details")
+    location=PostalLocation(
+        pincode=pincode,
+        city=city,
+        district=district,
+        state=state,
+    )
+    s.add(location)
+    s.commit()
+    return {
+        "pincode":location.pincode,
+        "city":location.city,
+        "district":location.district,
+        "state":location.state,
+    }
 
 @app.get("/api/v1/providers/{pid}/offerings")
 def public_provider_offerings(pid:int,s:Session=Depends(db)):
@@ -1409,6 +2122,9 @@ def reply_to_provider_customer(
     s.refresh(message)
     return support_message_json(message,s)
 
+def event_image_json(image:EventImage):
+    return {"file_name":image.file_name,"image_data":image.image_data}
+
 @app.get("/api/v1/provider/enquiries")
 def enquiries(u=Depends(current_user),s:Session=Depends(db)):
     if u.role not in {"PROVIDER","CUSTOMER_PROVIDER"}:
@@ -1422,12 +2138,14 @@ def enquiries(u=Depends(current_user),s:Session=Depends(db)):
         q=s.query(Quote).filter_by(request_id=r.id).order_by(Quote.created_at.desc(),Quote.id.desc()).first()
         quote_history=s.query(Quote).filter_by(request_id=r.id).order_by(Quote.created_at.asc(),Quote.id.asc()).all()
         requirements=s.query(Requirement).filter_by(event_id=e.id).all()
+        event_image_count=s.query(EventImage.id).filter_by(event_id=e.id).count()
         customer=s.get(User,r.customer_id)
         if not customer or not customer.active:
             continue
         out.append({"id":r.id,"event_id":r.event_id,"customer_id":customer.id,"customer_name":customer.name,
                     "event_type":e.event_type,"city":e.city,"state":e.state,"event_date":str(e.event_date),
                     "guests":e.guests,"budget":e.budget,"details":r.details,
+                    "event_image_count":event_image_count,
                     "services":[item.service_name for item in requirements],"status":r.status,
                     "created_at":r.created_at.isoformat(),
                     "quote_history":[quote_json(item) for item in quote_history],
@@ -1563,6 +2281,8 @@ def create_customer_event(x:EventRequestIn,u=Depends(current_user),s:Session=Dep
     require_customer(u)
     if x.event_date < date.today():
         raise HTTPException(400,"Event date cannot be in the past")
+    if x.publish_gallery and not (x.gallery_image or x.album_url):
+        raise HTTPException(422,"Add a cover image or album link before publishing the event gallery")
     provider_ids=list(dict.fromkeys(x.provider_ids))
     providers=s.query(Provider).join(User,Provider.user_id==User.id).filter(
         Provider.id.in_(provider_ids),User.active.is_(True)
@@ -1581,6 +2301,21 @@ def create_customer_event(x:EventRequestIn,u=Depends(current_user),s:Session=Dep
     )
     s.add(event)
     s.flush()
+    for image in x.event_images:
+        s.add(EventImage(
+            event_id=event.id,
+            file_name=image.file_name,
+            image_data=image.image_data,
+        ))
+    gallery=None
+    if x.publish_gallery:
+        gallery=EventGallery(
+            event_id=event.id,
+            public_id=secrets.token_urlsafe(24),
+            image_data=x.gallery_image,
+            album_url=x.album_url,
+        )
+        s.add(gallery)
     requested_services=list(dict.fromkeys(service.strip() for service in x.services if service.strip()))
     for service_name in requested_services:
         s.add(Requirement(event_id=event.id,service_name=service_name,details=x.details.strip()))
@@ -1618,8 +2353,25 @@ def create_customer_event(x:EventRequestIn,u=Depends(current_user),s:Session=Dep
     return {
         "event_id":event.id,
         "event_type":event.event_type,
+        "gallery_path":f"/gallery/{gallery.public_id}" if gallery else "",
         "requests":requests,
         "message":f"Your event details were sent to {len(requests)} provider(s).",
+    }
+
+@app.get("/api/v1/public/event-galleries/{public_id}")
+def public_event_gallery(public_id:str,s:Session=Depends(db)):
+    gallery=s.query(EventGallery).filter_by(public_id=public_id).first()
+    if not gallery:
+        raise HTTPException(404,"Public event gallery not found")
+    event=s.get(Event,gallery.event_id)
+    if not event:
+        raise HTTPException(404,"Public event gallery not found")
+    return {
+        "event_type":event.event_type,
+        "city":event.city,
+        "state":event.state,
+        "image_data":gallery.image_data,
+        "album_url":gallery.album_url,
     }
 
 @app.get("/api/v1/customer/events")
@@ -1628,6 +2380,8 @@ def customer_events(u=Depends(current_user),s:Session=Depends(db)):
     events=s.query(Event).filter_by(customer_id=u.id).order_by(Event.id.desc()).all()
     result=[]
     for event in events:
+        gallery=s.query(EventGallery).filter_by(event_id=event.id).first()
+        event_image_count=s.query(EventImage.id).filter_by(event_id=event.id).count()
         requirements=s.query(Requirement).filter_by(event_id=event.id).all()
         requests=s.query(QuoteRequest).filter_by(event_id=event.id,customer_id=u.id).all()
         provider_responses=[]
@@ -1660,12 +2414,31 @@ def customer_events(u=Depends(current_user),s:Session=Depends(db)):
             "guests":event.guests,
             "budget":event.budget,
             "status":event.status,
+            "gallery_path":f"/gallery/{gallery.public_id}" if gallery else "",
+            "event_image_count":event_image_count,
             "details":requests[0].details if requests else "",
             "services":[item.service_name for item in requirements],
             "provider_ids":[request.provider_id for request in requests],
             "providers":provider_responses,
         })
     return result
+
+@app.get("/api/v1/events/{event_id}/images")
+def get_event_images(event_id:int,u=Depends(current_user),s:Session=Depends(db)):
+    event=s.get(Event,event_id)
+    if not event:
+        raise HTTPException(404,"Event not found")
+    if event.customer_id!=u.id:
+        provider=s.query(Provider).filter_by(user_id=u.id).first() if u.role in {"PROVIDER","CUSTOMER_PROVIDER"} else None
+        assigned_request=provider and s.query(QuoteRequest.id).filter_by(
+            event_id=event.id,
+            provider_id=provider.id,
+        ).first()
+        customer=s.get(User,event.customer_id)
+        if not assigned_request or not customer or not customer.active:
+            raise HTTPException(404,"Event images not found")
+    images=s.query(EventImage).filter_by(event_id=event.id).order_by(EventImage.id.asc()).all()
+    return {"images":[event_image_json(image) for image in images]}
 
 @app.put("/api/v1/customer/events/{event_id}")
 def update_customer_event(
@@ -1941,9 +2714,14 @@ def create_review(bid:int,x:ReviewIn,u=Depends(current_user),s:Session=Depends(d
     if not b or b.customer_id!=u.id: raise HTTPException(404,"Booking not found")
     if b.status!="COMPLETED": raise HTTPException(400,"Only completed bookings can be reviewed")
     if s.query(Review).filter_by(booking_id=bid).first(): raise HTTPException(409,"Booking already reviewed")
-    r=Review(booking_id=bid,customer_id=u.id,provider_id=b.provider_id,**x.model_dump()); s.add(r)
+    review_data=x.model_dump(exclude={"images"})
+    r=Review(booking_id=bid,customer_id=u.id,provider_id=b.provider_id,**review_data); s.add(r)
     p=s.get(Provider,b.provider_id)
     s.flush()
+    s.add_all([
+        ReviewImage(review_id=r.id,file_name=image.file_name,image_data=image.image_data)
+        for image in x.images
+    ])
     refresh_provider_rating(s,p)
     s.commit(); return {"id":r.id}
 
@@ -1955,10 +2733,23 @@ def provider_reviews(pid:int,s:Session=Depends(db)):
     rows=s.query(Review,User).join(User,Review.customer_id==User.id).filter(
         Review.provider_id==pid,Review.published.is_(True)
     ).order_by(Review.created_at.desc()).all()
+    review_ids=[review.id for review,_ in rows]
+    images_by_review={}
+    if review_ids:
+        review_images=s.query(ReviewImage).filter(
+            ReviewImage.review_id.in_(review_ids)
+        ).order_by(ReviewImage.id.asc()).all()
+        for image in review_images:
+            images_by_review.setdefault(image.review_id,[]).append({
+                "id":image.id,
+                "file_name":image.file_name,
+                "image_data":image.image_data,
+            })
     return [{
         "id":review.id,
         "rating":review.rating,
         "comment":review.comment,
+        "images":images_by_review.get(review.id,[]),
         "reviewer_name":customer.name,
         "created_at":review.created_at.isoformat(),
     } for review,customer in rows]
@@ -1977,6 +2768,9 @@ def submit_provider_review(pid:int,x:ProviderReviewIn,u=Depends(current_user),s:
         review.published=True
         review.reported=False
         review.report_reason=""
+        s.query(ReviewImage).filter_by(review_id=review.id).delete(
+            synchronize_session=False
+        )
     else:
         review=Review(
             booking_id=None,
@@ -1987,6 +2781,10 @@ def submit_provider_review(pid:int,x:ProviderReviewIn,u=Depends(current_user),s:
         )
         s.add(review)
     s.flush()
+    s.add_all([
+        ReviewImage(review_id=review.id,file_name=image.file_name,image_data=image.image_data)
+        for image in x.images
+    ])
     refresh_provider_rating(s,p)
     s.commit()
     return {"id":review.id,"rating":review.rating,"comment":review.comment}

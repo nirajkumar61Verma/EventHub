@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
+import CelebrationImageStrip from "../../components/CelebrationImageStrip";
 import QuoteConversation from "../../components/QuoteConversation";
 
 type PlannerShortlistProps = {
@@ -9,6 +10,11 @@ type PlannerShortlistProps = {
   onEditEvent: (id: number) => void;
 };
 
+function localDateValue() {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+}
+
 export default function PlannerShortlist({
   onOpen,
   onBrowse,
@@ -17,6 +23,8 @@ export default function PlannerShortlist({
 }: PlannerShortlistProps) {
   const [entries, setEntries] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  const [today, setToday] = useState(localDateValue);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -32,6 +40,15 @@ export default function PlannerShortlist({
       ]);
       setEntries(shortlist);
       setEvents(plannedEvents);
+      setSelectedEventId((current) => {
+        if (plannedEvents.some((event: any) => event.id === current)) return current;
+        const upcoming = plannedEvents
+          .filter((event: any) => event.event_date >= localDateValue())
+          .sort((first: any, second: any) =>
+            first.event_date.localeCompare(second.event_date),
+          );
+        return upcoming[0]?.id ?? plannedEvents[0]?.id ?? null;
+      });
     } catch (cause: any) {
       setError(cause.message || "Unable to load your planner shortlist.");
     } finally {
@@ -42,6 +59,11 @@ export default function PlannerShortlist({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(localDateValue()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   function editNote(providerId: number, note: string) {
     setEntries((current) =>
@@ -117,6 +139,15 @@ export default function PlannerShortlist({
   }
 
   const selected = entries.find((entry) => entry.status === "SELECTED");
+  const selectedEvent = events.find((event) => event.id === selectedEventId);
+  const orderedEvents = [...events].sort((first, second) => {
+    const firstPast = first.event_date < today;
+    const secondPast = second.event_date < today;
+    if (firstPast !== secondPast) return firstPast ? 1 : -1;
+    return firstPast
+      ? second.event_date.localeCompare(first.event_date)
+      : first.event_date.localeCompare(second.event_date);
+  });
 
   return (
     <main className="customer-dashboard">
@@ -126,6 +157,7 @@ export default function PlannerShortlist({
         Save planners, add notes about what you need, and choose your final
         planner when you are ready.
       </p>
+      <CelebrationImageStrip label="Planning inspiration" />
       <button type="button" className="primary" onClick={onPlan}>
         Create new event plan
       </button>
@@ -133,7 +165,7 @@ export default function PlannerShortlist({
         <div className="row">
           <div>
             <h2 id="planned-events-heading">Your planned events</h2>
-            <p>View your event plans and check provider responses.</p>
+            <p>Choose an event to see its services, location, and provider updates.</p>
           </div>
           <button type="button" onClick={onPlan}>Create another event</button>
         </div>
@@ -145,20 +177,57 @@ export default function PlannerShortlist({
             <button type="button" className="primary" onClick={onPlan}>Plan an event</button>
           </div>
         ) : (
-          <div className="list">
-            {events.map((event) => (
-              <article className="card planned-event-card" key={event.id}>
+          <div className="planned-events-layout">
+            <nav className="planned-events-list" aria-label="Your events">
+              <h3>Events</h3>
+              {orderedEvents.map((event) => {
+                const past = event.event_date < today;
+                const selectedEvent = event.id === selectedEventId;
+                return (
+                  <button
+                    type="button"
+                    key={event.id}
+                    className={`planned-event-option${selectedEvent ? " is-current" : ""}${past ? " is-past" : ""}`}
+                    aria-current={selectedEvent ? "true" : undefined}
+                    onClick={() => setSelectedEventId(event.id)}
+                  >
+                    <span className="planned-event-option-heading">
+                      <strong>{event.event_type}</strong>
+                      <span className={`status-badge ${past ? "event-past" : "event-upcoming"}`}>
+                        {past ? "Past event" : "Upcoming"}
+                      </span>
+                    </span>
+                    <span>{event.event_date}</span>
+                    <span>{[event.city, event.state].filter(Boolean).join(", ")}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            {selectedEvent && (
+              <article className={`card planned-event-card${selectedEvent.event_date < today ? " is-past" : ""}`}>
                 <div className="row">
                   <div>
-                    <h3>{event.event_type} · {[event.city, event.state].filter(Boolean).join(", ")}</h3>
-                    <p>{event.event_date} · {event.guests} guests · Budget {event.budget ? `₹${Number(event.budget).toLocaleString("en-IN")}` : "Not provided"}</p>
+                    <h3>{selectedEvent.event_type}</h3>
+                    <p>{[selectedEvent.city, selectedEvent.state].filter(Boolean).join(", ")}</p>
+                    <p>{selectedEvent.event_date} · {selectedEvent.guests} guests · Budget {selectedEvent.budget ? `₹${Number(selectedEvent.budget).toLocaleString("en-IN")}` : "Not provided"}</p>
                   </div>
-                  <span className="status-badge">{event.status}</span>
+                  <span className={`status-badge ${selectedEvent.event_date < today ? "event-past" : "event-upcoming"}`}>
+                    {selectedEvent.event_date < today ? "Past event" : "Upcoming"}
+                  </span>
                 </div>
-                {event.services?.length > 0 && <p>Services: {event.services.join(", ")}</p>}
+                <section className="planned-event-services" aria-label="Services for this event">
+                  <strong>Services for this event</strong>
+                  {selectedEvent.services?.length ? (
+                    <ul>
+                      {selectedEvent.services.map((service: string) => <li key={service}>{service}</li>)}
+                    </ul>
+                  ) : (
+                    <p>No services have been selected for this event yet.</p>
+                  )}
+                </section>
                 <div className="planned-event-providers">
                   <strong>Provider responses</strong>
-                  {event.providers?.length ? event.providers.map((provider: any) => (
+                  {selectedEvent.providers?.length ? selectedEvent.providers.map((provider: any) => (
                     <div className="planned-event-provider-response" key={provider.provider_id}>
                       <p>
                         <strong>{provider.business_name}:</strong> {provider.quote
@@ -200,9 +269,9 @@ export default function PlannerShortlist({
                     </div>
                   )) : <p>No providers selected for this plan.</p>}
                 </div>
-                <button type="button" onClick={() => onEditEvent(event.id)}>Edit event plan</button>
+                <button type="button" onClick={() => onEditEvent(selectedEvent.id)}>Update services and event details</button>
               </article>
-            ))}
+            )}
           </div>
         )}
       </section>

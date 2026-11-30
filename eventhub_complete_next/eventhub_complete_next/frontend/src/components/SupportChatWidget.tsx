@@ -218,8 +218,24 @@ export default function SupportChatWidget({
                 support. You can also reach us on WhatsApp at 7050186199.
               </Typography>
               <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-                <Button variant="contained" onClick={onLogin}>Log in</Button>
-                <Button variant="outlined" onClick={onSignup}>Sign up</Button>
+                <Button
+                  variant="contained"
+                  onClick={() => {
+                    setOpen(false);
+                    onLogin();
+                  }}
+                >
+                  Log in
+                </Button>
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    setOpen(false);
+                    onSignup();
+                  }}
+                >
+                  Sign up
+                </Button>
                 <Button
                   component="a"
                   href="https://wa.me/917050186199?text=Hi%20EventHub%20support%2C%20I%20need%20help."

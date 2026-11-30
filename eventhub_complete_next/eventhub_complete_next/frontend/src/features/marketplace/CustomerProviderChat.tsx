@@ -17,7 +17,7 @@ export default function CustomerProviderChat({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const historyEndRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<HTMLOListElement>(null);
 
   const loadMessages = useCallback(async () => {
     const result = await api(`/support/messages?provider_id=${providerId}`);
@@ -56,7 +56,8 @@ export default function CustomerProviderChat({
   }, [providerId]);
 
   useEffect(() => {
-    historyEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const history = historyRef.current;
+    if (history) history.scrollTop = history.scrollHeight;
   }, [messages]);
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
@@ -87,7 +88,11 @@ export default function CustomerProviderChat({
           <span>Messages and replies stay together here</span>
         </div>
       </div>
-      <ol className="provider-customer-chat-history" aria-live="polite">
+      <ol
+        ref={historyRef}
+        className="provider-customer-chat-history"
+        aria-live="polite"
+      >
         {loading && messages.length === 0 ? (
           <li className="provider-customer-chat-empty">Loading chat...</li>
         ) : messages.length === 0 ? (
@@ -110,7 +115,6 @@ export default function CustomerProviderChat({
             </li>
           ))
         )}
-        <li className="provider-customer-chat-anchor" ref={historyEndRef} aria-hidden="true" />
       </ol>
       {error && <p className="error" role="alert">{error}</p>}
       <form className="provider-customer-chat-form" onSubmit={(event) => void sendMessage(event)}>
