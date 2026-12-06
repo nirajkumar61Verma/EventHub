@@ -25,6 +25,7 @@ services:
       ADMIN_EMAIL: admin@eventhub.local
       ADMIN_PASSWORD: ${EVENTHUB_ADMIN_PASSWORD:-Admin@123}
       EVENTHUB_FRONTEND_URL: ${EVENTHUB_FRONTEND_URL:-http://localhost:5173}
+      EVENTHUB_GOOGLE_CLIENT_ID: ${EVENTHUB_GOOGLE_CLIENT_ID:-}
       EVENTHUB_TURNSTILE_SECRET_KEY: ${EVENTHUB_TURNSTILE_SECRET_KEY:-}
       EVENTHUB_SMTP_HOST: ${EVENTHUB_SMTP_HOST:-}
       EVENTHUB_SMTP_PORT: ${EVENTHUB_SMTP_PORT:-587}
@@ -43,6 +44,7 @@ services:
     build: ./frontend
     environment:
       VITE_API_PROXY_TARGET: http://backend:8000
+      VITE_GOOGLE_CLIENT_ID: ${EVENTHUB_GOOGLE_CLIENT_ID:-}
       VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-}
     ports:
       - "127.0.0.1:5173:5173"
@@ -52,9 +54,6 @@ services:
   public-gateway:
     image: caddy:2-alpine
     profiles: ["public"]
-    environment:
-      EVENTHUB_GATE_USER: ${EVENTHUB_GATE_USER:-unset}
-      EVENTHUB_GATE_HASH: ${EVENTHUB_GATE_HASH:-}
     ports:
       - "127.0.0.1:8080:80"
     volumes:

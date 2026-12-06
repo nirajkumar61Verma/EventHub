@@ -24,6 +24,7 @@ Technical Requirement Brief: Admin verification and marketplace management.
 - Customer event brief and multi-provider quote requests
 - Private event inspiration uploads (up to 8 images per request), visible only to the customer and selected providers
 - User settings for account details, password security, and notification preferences
+- Guests can open EventHub support chat without signing in; conversations remain available in the same browser, and admins can reply from the dashboard.
 - Admin dashboard
 - Admin customer/provider account enablement
 - Provider verification
@@ -81,6 +82,16 @@ Forgot-password requests require a Cloudflare Turnstile site key and secret key,
 
 Register the Turnstile site for the hostnames used to access the app. For a Quick Tunnel, start the public profile and read its hostname from the tunnel logs, then set `EVENTHUB_FRONTEND_URL` to that exact URL and restart the backend (`docker compose up -d backend`). Configure `VITE_TURNSTILE_SITE_KEY` before starting/rebuilding the frontend. Reset links expire after 30 minutes and can be used once.
 
+### Google sign-in configuration
+
+Google sign-in requires an OAuth 2.0 Client ID created in Google Cloud Console for a **Web application**. Add the app hostnames used for login (including `localhost` for local development and the active public hostname, if applicable) to the OAuth client's Authorized JavaScript origins. Set the client ID as `EVENTHUB_GOOGLE_CLIENT_ID` in the untracked `.env` file, then recreate the frontend and backend:
+
+```powershell
+docker compose up --build -d frontend backend
+```
+
+The backend verifies Google credentials and their audience before authenticating. Existing EventHub users can sign in directly using the same verified Google email. A first-time Google user can sign up as a customer from either the sign-in or sign-up screen after accepting the current Terms and Platform Disclaimer. New Google signups are then offered optional mobile, location, and contact-preference fields, which can be skipped. Provider accounts use the existing provider onboarding flow.
+
 Open:
 - Frontend: http://localhost:5173
 - API docs: http://localhost:8000/docs
@@ -124,6 +135,7 @@ Change these values in `docker-compose.yml` for anything beyond local developmen
 26. Provider profiles display a themed rating summary with rating-distribution progress bars, customer review cards, and an interactive five-star review selector instead of a rating dropdown.
 27. The event-planning page uses a responsive celebration-themed hero and numbered sections for event details, services, notes, and provider selection. Provider cards, selected-provider actions, and sent requests follow the shared berry, gold, and ivory theme while retaining the existing request workflow. Provider results expand in the page flow instead of using a nested scroll area, leaving the page as the single vertical scroll surface.
 28. API requests show a delayed, app-wide loading overlay when work takes more than a brief moment. Successful create/update/delete actions show contextual toast notifications; API errors remain visible through an error toast and the screen's existing error handling.
+29. New customer and provider registrations require explicit acceptance of the Terms and Platform Disclaimer. The signup form provides a detailed, readable disclosure, and the backend records the accepted terms version and server timestamp. The disclosure explains EventHub's connection-platform role, independent-provider checks, direct booking/payment responsibility, fraud and dispute handling, user responsibilities, and applicable-law limits. It is platform-use copy, not legal advice; have qualified counsel review it for each operating jurisdiction before public use.
 
 ## Architecture note
 

@@ -20,6 +20,7 @@ from fastapi import FastAPI, Depends, HTTPException, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AliasChoices, BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import create_engine, String, Integer, Float, Boolean, DateTime, Date, ForeignKey, Text, UniqueConstraint, func, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session, relationship, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://eventhub:eventhub_dev@localhost:5432/eventhub")
@@ -28,12 +29,19 @@ ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@eventhub.local")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin@123")
 FRONTEND_BASE_URL = os.getenv("EVENTHUB_FRONTEND_URL", "http://localhost:5173").rstrip("/")
 TURNSTILE_SECRET_KEY = os.getenv("EVENTHUB_TURNSTILE_SECRET_KEY", "")
+GOOGLE_CLIENT_ID = os.getenv("EVENTHUB_GOOGLE_CLIENT_ID", "")
+GOOGLE_JWKS_CLIENT = jwt.PyJWKClient(
+    "https://www.googleapis.com/oauth2/v3/certs",
+    cache_jwk_set=True,
+    timeout=5,
+)
 SMTP_HOST = os.getenv("EVENTHUB_SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("EVENTHUB_SMTP_PORT", "587"))
 SMTP_USERNAME = os.getenv("EVENTHUB_SMTP_USERNAME", "")
 SMTP_PASSWORD = os.getenv("EVENTHUB_SMTP_PASSWORD", "")
 SMTP_FROM_EMAIL = os.getenv("EVENTHUB_SMTP_FROM_EMAIL", "")
 SMTP_STARTTLS = os.getenv("EVENTHUB_SMTP_STARTTLS", "true").lower() == "true"
+PLATFORM_TERMS_VERSION = "2026-12-06-v1"
 logger = logging.getLogger(__name__)
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
@@ -67,6 +75,8 @@ class User(Base):
     referral_code: Mapped[str | None] = mapped_column(String(20), unique=True, index=True, nullable=True)
     referral_source: Mapped[str] = mapped_column(String(80), default="")
     referred_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    terms_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class UserPreferences(Base):
@@ -181,9 +191,11 @@ class ProviderMessage(Base):
 class SupportMessage(Base):
     __tablename__="support_messages"
     id: Mapped[int] = mapped_column(primary_key=True)
-    customer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, nullable=True)
     provider_id: Mapped[int | None] = mapped_column(ForeignKey("providers.id"), nullable=True, index=True)
-    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, nullable=True)
+    guest_session_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    guest_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     message: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -400,6 +412,8 @@ class Signup(BaseModel):
     role:str="CUSTOMER"
     referral_source:str=Field(default="",max_length=80)
     referral_code:str=Field(default="",max_length=20)
+    terms_accepted:bool=False
+    terms_version:str=Field(default="",max_length=32)
     business_name:str=""
     business_title:str=Field(default="",max_length=180)
     logo_data:str=Field(default="",max_length=700000)
@@ -734,6 +748,32 @@ class ProviderOfferingIn(BaseModel):
             raise ValueError("Event type names must be 100 characters or fewer")
         return cleaned
 
+class GoogleLogin(BaseModel):
+    credential:str=Field(min_length=1,max_length=8192)
+    terms_accepted:bool=False
+    terms_version:str=Field(default="",max_length=32)
+
+class GoogleProfileDetails(BaseModel):
+    phone:str|None=Field(default=None,max_length=30)
+    city:str|None=Field(default=None,max_length=100)
+    state:str|None=Field(default=None,max_length=100)
+    preferred_contact_method:str|None=Field(default=None,max_length=20)
+
+    @field_validator("phone","city","state","preferred_contact_method",mode="before")
+    @classmethod
+    def clean_optional_strings(cls,value):
+        return value.strip() or None if isinstance(value,str) else value
+
+    @field_validator("phone")
+    @classmethod
+    def validate_optional_phone(cls,value):
+        return validate_login_phone(value) if value else value
+
+    @field_validator("preferred_contact_method")
+    @classmethod
+    def validate_optional_contact_method(cls,value):
+        return validate_contact_method(value) if value is not None else value
+
 class ProviderOfferingsIn(BaseModel):
     offerings:list[ProviderOfferingIn]=Field(max_length=50)
 class ProviderMessageIn(BaseModel):
@@ -841,6 +881,13 @@ def startup():
         connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(20)"))
         connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_source VARCHAR(80) NOT NULL DEFAULT ''"))
         connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id INTEGER REFERENCES users(id)"))
+        connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMP"))
+        connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version VARCHAR(32)"))
+        connection.execute(text("ALTER TABLE support_messages ALTER COLUMN customer_id DROP NOT NULL"))
+        connection.execute(text("ALTER TABLE support_messages ALTER COLUMN sender_id DROP NOT NULL"))
+        connection.execute(text("ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS guest_session_hash VARCHAR(64)"))
+        connection.execute(text("ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS guest_name VARCHAR(120)"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_support_messages_guest_session_hash ON support_messages (guest_session_hash)"))
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_referral_code ON users (referral_code)"))
         connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS provider_type VARCHAR(120) NOT NULL DEFAULT 'General Events'"))
         connection.execute(text("ALTER TABLE providers ADD COLUMN IF NOT EXISTS service_radius INTEGER NOT NULL DEFAULT 25"))
@@ -899,6 +946,8 @@ def ensure_referral_code(u:User,s:Session)->str:
 
 @app.post("/api/v1/auth/signup")
 def signup(x:Signup,s:Session=Depends(db)):
+    if not x.terms_accepted or x.terms_version != PLATFORM_TERMS_VERSION:
+        raise HTTPException(400,"Review and accept the current Terms and Platform Disclaimer before creating an account")
     email=str(x.email).lower() if x.email else None
     if email and s.query(User).filter(func.lower(User.email)==email).first():
         raise HTTPException(409,"Email already registered")
@@ -961,6 +1010,8 @@ def signup(x:Signup,s:Session=Depends(db)):
         referral_code=generate_referral_code(s),
         referral_source=referral_source,
         referred_by_user_id=referrer.id if referrer else None,
+        terms_accepted_at=datetime.utcnow(),
+        terms_version=PLATFORM_TERMS_VERSION,
     )
     s.add(u); s.commit(); s.refresh(u)
     if role=="PROVIDER":
@@ -1001,6 +1052,112 @@ def login(x:Login,s:Session=Depends(db)):
     if not u.active: raise HTTPException(403,"Account is disabled")
     referral_code=ensure_referral_code(u,s)
     return {"access_token":token(u),"user":{"id":u.id,"name":u.name,"full_name":u.name,"email":u.email,"phone":u.phone,"alternate_contact_phone":u.alternate_contact_phone,"preferred_contact_method":u.preferred_contact_method,"preferred_languages":json.loads(u.preferred_languages or "[]"),"city":u.city,"state":u.state,"role":u.role,"active":u.active,"email_verified":u.email_verified,"referral_code":referral_code,"created_at":u.created_at.isoformat()}}
+
+def verify_google_credential(credential:str)->dict:
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(503,"Google sign-in is not configured.")
+    try:
+        signing_key=GOOGLE_JWKS_CLIENT.get_signing_key_from_jwt(credential)
+        claims=jwt.decode(
+            credential,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=GOOGLE_CLIENT_ID,
+            issuer=["accounts.google.com","https://accounts.google.com"],
+        )
+    except (jwt.PyJWTError,ValueError) as cause:
+        logger.info("Google credential verification failed")
+        raise HTTPException(401,"Google sign-in could not be verified. Please try again.") from cause
+    if (
+        not isinstance(claims,dict)
+        or str(claims.get("email_verified","")).lower()!="true"
+        or not claims.get("sub")
+        or not claims.get("email")
+    ):
+        raise HTTPException(401,"Google sign-in could not be verified. Please try again.")
+    email=str(claims["email"]).strip().lower()
+    if not (email.endswith("@gmail.com") or claims.get("hd")):
+        raise HTTPException(
+            401,
+            "Google cannot verify ownership of this email address. Use your EventHub password instead.",
+        )
+    return claims
+
+@app.post("/api/v1/auth/google")
+def google_login(x:GoogleLogin,s:Session=Depends(db)):
+    claims=verify_google_credential(x.credential)
+    email=str(claims["email"]).strip().lower()
+    user=s.query(User).filter(func.lower(User.email)==email).first()
+    is_new_user=False
+    if user:
+        if not user.active:
+            raise HTTPException(403,"Account is disabled")
+        referral_code=ensure_referral_code(user,s)
+    else:
+        if not x.terms_accepted or x.terms_version!=PLATFORM_TERMS_VERSION:
+            raise HTTPException(
+                428,
+                "Accept the current Terms and Platform Disclaimer to create your customer account with Google.",
+            )
+        user=User(
+            name=str(claims.get("name") or email.split("@",1)[0])[:120],
+            email=email,
+            phone="",
+            password_hash=pwd.hash(secrets.token_urlsafe(32)),
+            role="CUSTOMER",
+            active=True,
+            email_verified=True,
+            referral_code=generate_referral_code(s),
+            terms_accepted_at=datetime.utcnow(),
+            terms_version=PLATFORM_TERMS_VERSION,
+        )
+        s.add(user)
+        try:
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            user=s.query(User).filter(func.lower(User.email)==email).first()
+            if not user:
+                logger.exception("Google account creation conflicted with an existing user record")
+                raise HTTPException(409,"An account with this Google email already exists. Please try signing in again.")
+            if not user.active:
+                raise HTTPException(403,"Account is disabled")
+            user.email_verified=True
+            referral_code=ensure_referral_code(user,s)
+        else:
+            s.refresh(user)
+            referral_code=user.referral_code
+            is_new_user=True
+    if user.email and not user.email_verified:
+        user.email_verified=True
+        s.commit()
+    return {"access_token":token(user),"is_new_user":is_new_user,"user":{"id":user.id,"name":user.name,"full_name":user.name,"email":user.email,"phone":user.phone,"alternate_contact_phone":user.alternate_contact_phone,"preferred_contact_method":user.preferred_contact_method,"preferred_languages":json.loads(user.preferred_languages or "[]"),"city":user.city,"state":user.state,"role":user.role,"active":user.active,"email_verified":user.email_verified,"referral_code":referral_code,"created_at":user.created_at.isoformat()}}
+
+@app.patch("/api/v1/auth/google/profile")
+def update_google_profile_details(
+    x:GoogleProfileDetails,
+    u=Depends(current_user),
+    s:Session=Depends(db),
+):
+    if u.role not in {"CUSTOMER","CUSTOMER_PROVIDER"}:
+        raise HTTPException(403,"Optional Google profile details are only available to customer accounts.")
+    if x.phone:
+        phone_digits=normalize_login_phone(x.phone)
+        existing_phones=s.query(User.phone).filter(User.id!=u.id,User.phone!="").all()
+        if any(normalize_login_phone(existing_phone[0])==phone_digits for existing_phone in existing_phones):
+            raise HTTPException(409,"Mobile number already registered")
+        u.phone=x.phone.strip()
+    if x.city is not None and x.city.strip() and not (x.state or u.state):
+        raise HTTPException(400,"Select a state before adding a city.")
+    if x.city is not None:
+        u.city=x.city.strip()
+    if x.state is not None:
+        u.state=x.state.strip()
+    if x.preferred_contact_method is not None:
+        u.preferred_contact_method=x.preferred_contact_method
+    s.commit()
+    s.refresh(u)
+    return user_profile_json(u)
 
 def verify_turnstile(captcha_token:str):
     if not TURNSTILE_SECRET_KEY:
@@ -1961,14 +2118,14 @@ def send_provider_message(pid:int,x:ProviderMessageIn,u=Depends(current_user),s:
     return {"id":message.id,"message":"Your message was sent to the provider."}
 
 def support_message_json(message:SupportMessage,s:Session):
-    sender=s.get(User,message.sender_id)
+    sender=s.get(User,message.sender_id) if message.sender_id is not None else None
     return {
         "id":message.id,
         "customer_id":message.customer_id,
         "provider_id":message.provider_id,
         "sender_id":message.sender_id,
-        "sender_name":sender.name if sender else "Unavailable account",
-        "sender_role":sender.role if sender else "UNKNOWN",
+        "sender_name":sender.name if sender else (message.guest_name or "Guest visitor"),
+        "sender_role":sender.role if sender else ("GUEST" if message.guest_session_hash else "UNKNOWN"),
         "message":message.message,
         "created_at":message.created_at.isoformat(),
     }
@@ -2010,6 +2167,52 @@ def send_customer_support_message(x:SupportMessageIn,u=Depends(current_user),s:S
         customer_id=u.id,
         provider_id=x.provider_id,
         sender_id=u.id,
+        message=x.message,
+    )
+    s.add(message)
+    s.commit()
+    s.refresh(message)
+    return support_message_json(message,s)
+
+def guest_support_session_hash(guest_session:str)->str:
+    if not re.fullmatch(r"[a-fA-F0-9-]{36}",guest_session):
+        raise HTTPException(400,"A valid guest chat session is required.")
+    return hashlib.sha256(guest_session.lower().encode()).hexdigest()
+
+@app.get("/api/v1/support/guest-messages")
+def guest_support_messages(
+    guest_session:str=Header(default="",alias="X-Guest-Session"),
+    s:Session=Depends(db),
+):
+    session_hash=guest_support_session_hash(guest_session)
+    messages=s.query(SupportMessage).filter(
+        SupportMessage.guest_session_hash==session_hash,
+        SupportMessage.customer_id.is_(None),
+        SupportMessage.provider_id.is_(None),
+    ).order_by(SupportMessage.created_at.asc(),SupportMessage.id.asc()).all()
+    return [support_message_json(message,s) for message in messages]
+
+@app.post("/api/v1/support/guest-messages")
+def send_guest_support_message(
+    x:SupportMessageIn,
+    guest_session:str=Header(default="",alias="X-Guest-Session"),
+    s:Session=Depends(db),
+):
+    session_hash=guest_support_session_hash(guest_session)
+    hour_ago=datetime.utcnow()-timedelta(hours=1)
+    recent_count=s.query(SupportMessage.id).filter(
+        SupportMessage.guest_session_hash==session_hash,
+        SupportMessage.sender_id.is_(None),
+        SupportMessage.created_at>=hour_ago,
+    ).count()
+    if recent_count>=30:
+        raise HTTPException(429,"Guest chat message limit reached. Please try again later.")
+    message=SupportMessage(
+        customer_id=None,
+        provider_id=None,
+        sender_id=None,
+        guest_session_hash=session_hash,
+        guest_name="Guest visitor",
         message=x.message,
     )
     s.add(message)
@@ -2577,9 +2780,10 @@ def admin_support_messages(u=Depends(admin),s:Session=Depends(db)):
         customer=s.get(User,message.customer_id)
         provider=s.get(Provider,message.provider_id) if message.provider_id else None
         item.update({
-            "customer_name":customer.name if customer else "Unavailable account",
+            "customer_name":customer.name if customer else (message.guest_name or "Guest visitor"),
             "customer_phone":customer.phone if customer else "",
             "provider_name":provider.business_name if provider else "General EventHub support",
+            "guest_session_hash":message.guest_session_hash,
         })
         output.append(item)
     return output
@@ -2600,6 +2804,34 @@ def admin_reply_support_message(
         customer_id=customer.id,
         provider_id=x.provider_id,
         sender_id=u.id,
+        message=x.message,
+    )
+    s.add(message)
+    s.commit()
+    s.refresh(message)
+    return support_message_json(message,s)
+
+@app.post("/api/v1/admin/support/guest-messages/{session_hash}/reply")
+def admin_reply_guest_support_message(
+    session_hash:str,
+    x:SupportMessageIn,
+    u=Depends(admin),
+    s:Session=Depends(db),
+):
+    if not re.fullmatch(r"[a-f0-9]{64}",session_hash):
+        raise HTTPException(404,"Guest support conversation not found")
+    guest_message=s.query(SupportMessage).filter(
+        SupportMessage.guest_session_hash==session_hash,
+        SupportMessage.customer_id.is_(None),
+    ).order_by(SupportMessage.created_at.desc(),SupportMessage.id.desc()).first()
+    if not guest_message:
+        raise HTTPException(404,"Guest support conversation not found")
+    message=SupportMessage(
+        customer_id=None,
+        provider_id=None,
+        sender_id=u.id,
+        guest_session_hash=session_hash,
+        guest_name=guest_message.guest_name or "Guest visitor",
         message=x.message,
     )
     s.add(message)

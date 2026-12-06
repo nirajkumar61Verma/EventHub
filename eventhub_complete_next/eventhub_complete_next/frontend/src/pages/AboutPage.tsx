@@ -87,7 +87,7 @@ export default function AboutPage({ user, onBrowse, onHelp }: AboutPageProps) {
           <GroupsOutlinedIcon />
         </Box>
         <Box>
-          <Typography variant="overline" sx={{ color: "#987044", letterSpacing: 1.5 }}>
+          <Typography variant="overline" sx={{ color: "#137c82", letterSpacing: 1.5 }}>
             YOUR EVENTHUB ACCOUNT
           </Typography>
           <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>

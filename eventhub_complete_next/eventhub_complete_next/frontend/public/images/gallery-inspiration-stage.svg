@@ -1,20 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" role="img" aria-labelledby="title">
-  <title id="title">Illustration of a decorated event stage</title>
+  <title id="title">Illustration of a conference stage and presentation</title>
   <defs>
     <linearGradient id="bg" x2="0" y2="1">
-      <stop stop-color="#fff8ee"/>
-      <stop offset="1" stop-color="#f1dce4"/>
+      <stop stop-color="#edf8f6"/>
+      <stop offset="1" stop-color="#e2edf1"/>
     </linearGradient>
   </defs>
   <rect width="480" height="360" rx="26" fill="url(#bg)"/>
-  <path d="M0 278h480v82H0Z" fill="#f3e7d8"/>
-  <path d="M53 264c21-95 87-147 187-147s166 52 187 147" fill="none" stroke="#c78935" stroke-width="8"/>
-  <path d="M62 264c18-78 78-120 178-120s160 42 178 120" fill="#fffdf9" stroke="#d9a8b8" stroke-width="5"/>
-  <path d="M92 256c19-48 54-75 102-84m96 0c48 9 83 36 102 84" fill="none" stroke="#9b315a" stroke-linecap="round" stroke-width="7"/>
-  <path d="M168 238c0-22 15-37 32-37s32 15 32 37v26h-64Zm64-17c0-17 12-29 26-29s26 12 26 29v43h-52Z" fill="#fff"/>
-  <path d="M178 239h44m20-18h32" stroke="#d7a34d" stroke-width="5"/>
-  <g fill="#fffdf9" stroke="#d7a34d" stroke-width="4">
-    <circle cx="111" cy="211" r="12"/><circle cx="136" cy="184" r="11"/><circle cx="369" cy="211" r="12"/><circle cx="344" cy="184" r="11"/>
+  <circle cx="92" cy="68" r="44" fill="#fff" opacity=".8"/>
+  <circle cx="386" cy="84" r="58" fill="#fff" opacity=".55"/>
+  <rect x="76" y="58" width="328" height="194" rx="16" fill="#fff" stroke="#8fc5c2" stroke-width="6"/>
+  <rect x="94" y="77" width="292" height="156" rx="9" fill="#17384b"/>
+  <path d="M129 111h116" stroke="#d7e8e8" stroke-linecap="round" stroke-width="9"/>
+  <path d="M129 137h78" stroke="#d7e8e8" stroke-linecap="round" stroke-width="6"/>
+  <path d="M131 207v-34h35v34m13 0v-52h35v52m13 0v-70h35v70m13 0v-42h35v42" fill="#137c82"/>
+  <path d="M80 264h320v26H80z" fill="#e88a52"/>
+  <path d="M108 290v24m264-24v24" stroke="#244659" stroke-linecap="round" stroke-width="9"/>
+  <path d="M216 263h48v-40h-48z" fill="#fff"/>
+  <path d="M224 241h32m-16-18v-17" stroke="#137c82" stroke-linecap="round" stroke-width="5"/>
+  <g fill="#e88a52">
+    <circle cx="136" cy="324" r="13"/><circle cx="240" cy="324" r="13"/><circle cx="344" cy="324" r="13"/>
   </g>
-  <path d="m240 55 6 14 15 1-12 9 4 15-13-9-13 9 4-15-12-9 15-1Z" fill="#d7a34d"/>
+  <path d="M118 360v-22c0-16 8-24 18-24s18 8 18 24v22m68 0v-22c0-16 8-24 18-24s18 8 18 24v22m68 0v-22c0-16 8-24 18-24s18 8 18 24v22" fill="#137c82"/>
 </svg>

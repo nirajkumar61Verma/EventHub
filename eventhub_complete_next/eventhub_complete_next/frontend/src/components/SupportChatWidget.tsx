@@ -17,7 +17,10 @@ import {
 } from "@mui/material";
 import { ChatOutlined, WhatsApp } from "@mui/icons-material";
 import { api } from "../api/client";
-import { eventHubSupportPhone } from "../contactDetails";
+import {
+  eventHubSupportPhone,
+  eventHubWhatsAppDefaultMessage,
+} from "../contactDetails";
 import {
   isChatSoundEnabled,
   playChatNotification,
@@ -26,14 +29,24 @@ import {
 
 type SupportChatWidgetProps = {
   user: { id?: number; role?: string } | null;
-  onLogin: () => void;
-  onSignup: () => void;
 };
+
+function getGuestSupportSession() {
+  const storageKey = "eh_guest_support_session";
+  const existing = localStorage.getItem(storageKey);
+  if (existing && /^[a-f0-9-]{36}$/i.test(existing)) return existing;
+
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const session = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  localStorage.setItem(storageKey, session);
+  return session;
+}
 
 export default function SupportChatWidget({
   user,
-  onLogin,
-  onSignup,
 }: SupportChatWidgetProps) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<any[]>([]);
@@ -44,14 +57,18 @@ export default function SupportChatWidget({
   const [soundEnabled, setSoundEnabled] = useState(isChatSoundEnabled);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notification, setNotification] = useState("");
+  const [guestSession] = useState(getGuestSupportSession);
   const messagesRef = useRef<HTMLDivElement>(null);
   const lastMessageIdRef = useRef(0);
   const initializedMessagesRef = useRef(false);
   const isCustomer = ["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role || "");
-  const whatsappSupportUrl = `https://wa.me/91${eventHubSupportPhone}?text=${encodeURIComponent("Hi EventHub support, I need help.")}`;
+  const whatsappSupportUrl = `https://wa.me/91${eventHubSupportPhone}?text=${encodeURIComponent(eventHubWhatsAppDefaultMessage)}`;
 
   const loadMessages = useCallback(async () => {
-    const result = await api("/support/messages");
+    const result = await api(
+      user ? "/support/messages" : "/support/guest-messages",
+      user ? {} : { headers: { "X-Guest-Session": guestSession } },
+    );
     const newestId = result.reduce(
       (highest: number, entry: { id: number }) => Math.max(highest, entry.id),
       0,
@@ -76,10 +93,16 @@ export default function SupportChatWidget({
     lastMessageIdRef.current = Math.max(lastMessageIdRef.current, newestId);
     setMessages(result);
     setError("");
-  }, [open]);
+  }, [guestSession, open, user]);
 
   useEffect(() => {
-    if (!isCustomer) {
+    if (!user && !open) {
+      initializedMessagesRef.current = false;
+      lastMessageIdRef.current = 0;
+      setUnreadCount(0);
+      return;
+    }
+    if (user && !isCustomer) {
       initializedMessagesRef.current = false;
       lastMessageIdRef.current = 0;
       setUnreadCount(0);
@@ -107,7 +130,7 @@ export default function SupportChatWidget({
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [open, isCustomer, loadMessages]);
+  }, [open, isCustomer, user, loadMessages]);
 
   useEffect(() => {
     if (open && messagesRef.current) {
@@ -128,9 +151,10 @@ export default function SupportChatWidget({
     setSending(true);
     setError("");
     try {
-      await api("/support/messages", {
+      await api(user ? "/support/messages" : "/support/guest-messages", {
         method: "POST",
         body: JSON.stringify({ message: draft }),
+        ...(!user ? { headers: { "X-Guest-Session": guestSession } } : {}),
       });
       setDraft("");
       await loadMessages();
@@ -211,48 +235,19 @@ export default function SupportChatWidget({
           )}
         </DialogTitle>
         <DialogContent dividers>
-          {!user ? (
-            <Stack spacing={2} sx={{ py: 1 }}>
-              <Typography>
-                Sign in or create a customer account to chat with EventHub
-                support. You can also reach us on WhatsApp at 7050186199.
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-                <Button
-                  variant="contained"
-                  onClick={() => {
-                    setOpen(false);
-                    onLogin();
-                  }}
-                >
-                  Log in
-                </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => {
-                    setOpen(false);
-                    onSignup();
-                  }}
-                >
-                  Sign up
-                </Button>
-                <Button
-                  component="a"
-                  href="https://wa.me/917050186199?text=Hi%20EventHub%20support%2C%20I%20need%20help."
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  WhatsApp support
-                </Button>
-              </Stack>
-            </Stack>
-          ) : !isCustomer ? (
+          {user && !isCustomer ? (
             <Typography sx={{ py: 1 }}>
               In-app support chat is available to customer accounts. You can
               contact EventHub on WhatsApp at 7050186199.
             </Typography>
           ) : (
             <>
+              {!user && (
+                <Alert severity="info" sx={{ mb: 1 }}>
+                  You’re chatting as a guest. This conversation stays available
+                  in this browser.
+                </Alert>
+              )}
               {notification && open && (
                 <Alert severity="info" onClose={() => setNotification("")}>
                   {notification}
@@ -275,7 +270,7 @@ export default function SupportChatWidget({
                       maxWidth: "90%",
                       p: 1.5,
                       borderRadius: 2,
-                      bgcolor: entry.sender_role === "ADMIN" ? "#f5f1eb" : "#fcecf1",
+                      bgcolor: entry.sender_role === "ADMIN" ? "#f1f7f6" : "#e8f4f2",
                     }}
                   >
                     <Typography variant="caption" color="text.secondary">
@@ -298,7 +293,7 @@ export default function SupportChatWidget({
                   label="Your message"
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  inputProps={{ maxLength: 2000 }}
+                  slotProps={{ htmlInput: { maxLength: 2000 } }}
                   required
                   multiline
                   maxRows={4}

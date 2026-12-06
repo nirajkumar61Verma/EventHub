@@ -151,7 +151,7 @@ export default function BecomeProviderPage({
       }}
     >
       <Stack spacing={1} sx={{ mb: 3 }}>
-        <Typography variant="overline" sx={{ color: "#987044", letterSpacing: 2 }}>
+        <Typography variant="overline" sx={{ color: "#137c82", letterSpacing: 2 }}>
           GROW WITH EVENTHUB
         </Typography>
         <Typography
@@ -173,7 +173,7 @@ export default function BecomeProviderPage({
         elevation={0}
         sx={{
           p: { xs: 2.5, sm: 4 },
-          border: "1px solid #e7e1d7",
+          border: "1px solid #dfe6ea",
           borderRadius: 3,
         }}
       >
@@ -348,7 +348,7 @@ export default function BecomeProviderPage({
                     height: 76,
                     objectFit: "cover",
                     borderRadius: 2,
-                    border: "1px solid #e7e1d7",
+                    border: "1px solid #dfe6ea",
                   }}
                 />
               )}
@@ -404,10 +404,10 @@ export default function BecomeProviderPage({
             sx={{
               minHeight: 50,
               borderRadius: 2,
-              bgcolor: "#29251f",
+              bgcolor: "#137c82",
               textTransform: "none",
               fontWeight: 700,
-              "&:hover": { bgcolor: "#514333" },
+              "&:hover": { bgcolor: "#105d66" },
             }}
           >
             {saving ? "Creating your profile..." : "Create service profile"}

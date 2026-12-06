@@ -660,7 +660,7 @@ export default function ProviderProfile({
                   maxWidth: "90%",
                   p: 1.5,
                   borderRadius: 2,
-                  bgcolor: entry.sender_role === "ADMIN" ? "#f5f1eb" : "#fcecf1",
+                  bgcolor: entry.sender_role === "ADMIN" ? "#f1f7f6" : "#e8f4f2",
                 }}
               >
                 <Typography variant="caption" color="text.secondary">

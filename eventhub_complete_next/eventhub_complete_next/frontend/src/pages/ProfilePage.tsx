@@ -177,7 +177,7 @@ export default function ProfilePage({ onLoad, onSave }: ProfilePageProps) {
   return (
     <Box sx={{ maxWidth: 820, mx: "auto", px: { xs: 2, sm: 3 }, py: 5 }}>
       <Stack spacing={1} sx={{ mb: 3 }}>
-        <Typography variant="overline" sx={{ color: "#987044", letterSpacing: 2 }}>
+        <Typography variant="overline" sx={{ color: "#137c82", letterSpacing: 2 }}>
           ACCOUNT SETTINGS
         </Typography>
         <Typography variant="h3" sx={{ fontFamily: "Georgia, serif", fontWeight: 700 }}>
@@ -188,7 +188,7 @@ export default function ProfilePage({ onLoad, onSave }: ProfilePageProps) {
           to both customers and service providers.
         </Typography>
       </Stack>
-      <Paper elevation={0} sx={{ mb: 2.5, p: { xs: 2.5, sm: 3 }, border: "1px solid #e7e1d7", borderRadius: 3, bgcolor: "#fffdf9" }}>
+      <Paper elevation={0} sx={{ mb: 2.5, p: { xs: 2.5, sm: 3 }, border: "1px solid #dfe6ea", borderRadius: 3, bgcolor: "#fff" }}>
         <Stack spacing={1.2}>
           <Typography variant="h6" sx={{ fontWeight: 700 }}>Your referral code</Typography>
           <Typography color="text.secondary">
@@ -244,7 +244,7 @@ export default function ProfilePage({ onLoad, onSave }: ProfilePageProps) {
           </Button>
         </Stack>
       </Paper>
-      <Paper component="form" onSubmit={submit} elevation={0} sx={{ p: { xs: 2.5, sm: 4 }, border: "1px solid #e7e1d7", borderRadius: 3 }}>
+      <Paper component="form" onSubmit={submit} elevation={0} sx={{ p: { xs: 2.5, sm: 4 }, border: "1px solid #dfe6ea", borderRadius: 3 }}>
         <Stack spacing={2.2}>
           <Typography variant="h6" sx={{ fontWeight: 700 }}>Contact details</Typography>
           <TextField label="Full name" autoComplete="name" required fullWidth value={values.full_name} onChange={(event) => update("full_name", event.target.value)} sx={fieldSx} />
@@ -319,7 +319,7 @@ export default function ProfilePage({ onLoad, onSave }: ProfilePageProps) {
 
           {error && <Alert severity="error">{error}</Alert>}
           {success && <Alert severity="success">{success}</Alert>}
-          <Button type="submit" variant="contained" size="large" disabled={saving} sx={{ minHeight: 50, borderRadius: 2, bgcolor: "#29251f", textTransform: "none", fontWeight: 700, "&:hover": { bgcolor: "#514333" } }}>
+          <Button type="submit" variant="contained" size="large" disabled={saving} sx={{ minHeight: 50, borderRadius: 2, bgcolor: "#137c82", textTransform: "none", fontWeight: 700, "&:hover": { bgcolor: "#105d66" } }}>
             {saving ? "Saving profile..." : "Save profile"}
           </Button>
         </Stack>

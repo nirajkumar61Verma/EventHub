@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Backdrop, Box, CircularProgress, Snackbar } from "@mui/material";
 import { api, subscribeApiFeedback } from "./api/client";
 import AppNavigation from "./components/AppNavigation";
+import GoogleProfileCompletionDialog from "./components/GoogleProfileCompletionDialog";
 import LocationDialog, {
   type PostalLocation,
 } from "./components/LocationDialog";
+import { PLATFORM_TERMS_VERSION } from "./components/PlatformTermsDialog";
 import AdminDashboard from "./features/admin/AdminDashboard";
 import PlannerShortlist from "./features/customer/PlannerShortlist";
 import ProviderMarketplace from "./features/marketplace/ProviderMarketplace";
@@ -60,6 +62,7 @@ export default function App() {
   const [user, setUser] = useState<any>(() =>
     JSON.parse(localStorage.getItem("eh_user") || "null"),
   );
+  const [googleProfileOpen, setGoogleProfileOpen] = useState(false);
   const [signupRole, setSignupRole] = useState<SignupValues["role"]>("CUSTOMER");
   const [initialEventType, setInitialEventType] = useState<string>();
   const [page, setPage] = useState(() =>
@@ -172,6 +175,43 @@ export default function App() {
     setPendingProviderId(0);
   }
 
+  async function googleLogin(credential: string, termsAccepted: boolean) {
+    const data = await api("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({
+        credential,
+        terms_accepted: termsAccepted,
+        terms_version: PLATFORM_TERMS_VERSION,
+      }),
+    });
+    localStorage.setItem("eh_token", data.access_token);
+    localStorage.setItem("eh_user", JSON.stringify(data.user));
+    setUser(data.user);
+    setPage(
+      pendingProviderId
+        ? "provider-profile"
+        : initialEventType
+          ? "event-request"
+          : "home",
+    );
+    setPendingProviderId(0);
+    if (data.is_new_user) setGoogleProfileOpen(true);
+  }
+
+  function updateGoogleProfile(profile: Record<string, unknown>) {
+    const storedUser = JSON.parse(localStorage.getItem("eh_user") || "null");
+    const updatedUser = {
+      ...storedUser,
+      ...profile,
+      name:
+        typeof profile.full_name === "string"
+          ? profile.full_name
+          : storedUser?.name,
+    };
+    localStorage.setItem("eh_user", JSON.stringify(updatedUser));
+    setUser(updatedUser);
+  }
+
   const loadProfile = useCallback(
     async (): Promise<ProfileValues> => {
       const profile = await api("/profile");
@@ -208,6 +248,12 @@ export default function App() {
         selectedPincode={selectedPincode}
         onClose={() => setLocationDialogOpen(false)}
         onSave={saveLocation}
+      />
+      <GoogleProfileCompletionDialog
+        open={googleProfileOpen}
+        email={user?.email || ""}
+        onClose={() => setGoogleProfileOpen(false)}
+        onSaved={updateGoogleProfile}
       />
       {page === "home" && (
         <HomePage
@@ -271,6 +317,7 @@ export default function App() {
       {page === "providers" && (
         <ProviderMarketplace
           user={user}
+          selectedLocation={selectedLocation}
           initialQuery={marketplaceSearch.query}
           initialService={marketplaceSearch.service}
           onOpen={(id) => {
@@ -302,6 +349,7 @@ export default function App() {
         ) : (
           <ProviderMarketplace
             user={user}
+            selectedLocation={selectedLocation}
             onOpen={(id) => {
               setProviderId(id);
               setPendingProviderId(id);
@@ -369,6 +417,7 @@ export default function App() {
             setPage(pendingProviderId ? "provider-profile" : "home");
             setPendingProviderId(0);
           }}
+          onGoogleLogin={googleLogin}
           onSignup={() => setPage("signup")}
           onPasswordReset={() => setPage("password-reset")}
         />
@@ -383,6 +432,7 @@ export default function App() {
         <SignupPage
           initialRole={signupRole}
           onSignup={signup}
+          onGoogleLogin={googleLogin}
           onLogin={() => setPage("login")}
         />
       )}
@@ -407,12 +457,6 @@ export default function App() {
       <AppFooter onPage={setPage} />
       <SupportChatWidget
         user={user}
-        onLogin={() => {
-          setPage("login");
-        }}
-        onSignup={() => {
-          setPage("signup");
-        }}
       />
       <Backdrop
         className="app-loading-backdrop"
@@ -425,7 +469,7 @@ export default function App() {
             aria-label="Loading"
             size={42}
             thickness={4}
-            sx={{ color: "#9b315a" }}
+            sx={{ color: "#137c82" }}
           />
           <span>One moment, please...</span>
         </Box>

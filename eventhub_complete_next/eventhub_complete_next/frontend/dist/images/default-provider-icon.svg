@@ -2,12 +2,12 @@
   <title id="title">Default EventHub provider icon</title>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fff0f3"/>
-      <stop offset="1" stop-color="#fff8ee"/>
+      <stop offset="0" stop-color="#e8f4f2"/>
+      <stop offset="1" stop-color="#fff1e6"/>
     </linearGradient>
   </defs>
   <rect width="96" height="96" rx="26" fill="url(#background)"/>
-  <path d="M24 42 48 25l24 17v27H24V42Z" fill="#fffdf9" stroke="#9b315a" stroke-linejoin="round" stroke-width="4"/>
-  <path d="M19 43 48 21l29 22M40 69V52h16v17" fill="none" stroke="#9b315a" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
-  <path d="M48 33c-4-7-13-3-9 4l9 8 9-8c4-7-5-11-9-4Z" fill="#d7a34d"/>
+  <path d="M24 42 48 25l24 17v27H24V42Z" fill="#ffffff" stroke="#137c82" stroke-linejoin="round" stroke-width="4"/>
+  <path d="M19 43 48 21l29 22M40 69V52h16v17" fill="none" stroke="#137c82" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+  <path d="M48 33c-4-7-13-3-9 4l9 8 9-8c4-7-5-11-9-4Z" fill="#e88a52"/>
 </svg>

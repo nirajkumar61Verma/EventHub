@@ -2,6 +2,7 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -18,12 +19,11 @@ import EventAvailableOutlinedIcon from "@mui/icons-material/EventAvailableOutlin
 import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
 import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
 import RestaurantOutlinedIcon from "@mui/icons-material/RestaurantOutlined";
-import SpaOutlinedIcon from "@mui/icons-material/SpaOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
+import TvOutlinedIcon from "@mui/icons-material/TvOutlined";
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
 import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
-import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import { eventCategories } from "../eventCategories";
 import { api } from "../api/client";
 import CelebrationImageStrip from "../components/CelebrationImageStrip";
@@ -45,9 +45,10 @@ type HomePageProps = {
 const services = [
   { label: "Photography", icon: <CameraAltOutlinedIcon /> },
   { label: "Catering", icon: <RestaurantOutlinedIcon /> },
+  { label: "Venue & staging", icon: <StorefrontOutlinedIcon /> },
+  { label: "AV & event tech", icon: <TvOutlinedIcon /> },
   { label: "Decoration", icon: <CelebrationOutlinedIcon /> },
-  { label: "Music & DJ", icon: <MusicNoteOutlinedIcon /> },
-  { label: "Makeup", icon: <SpaOutlinedIcon /> },
+  { label: "Music & entertainment", icon: <MusicNoteOutlinedIcon /> },
   { label: "More event services", icon: <TravelExploreOutlinedIcon /> },
 ];
 
@@ -97,7 +98,7 @@ export default function HomePage({
   const [availabilityError, setAvailabilityError] = useState("");
   const isCustomer = ["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role ?? "");
   const isProvider = ["PROVIDER", "CUSTOMER_PROVIDER"].includes(user?.role ?? "");
-  const popularEvents = ["Wedding", "Birthday", "Engagement"];
+  const popularEvents = ["Office party", "Conference", "Team building", "Wedding", "Birthday"];
   const normalizedEventSearch = eventSearch.trim().toLowerCase();
   const matchingEventCategories = Object.entries(eventCategories)
     .filter(([category]) => category !== "Other")
@@ -148,31 +149,47 @@ export default function HomePage({
 
   return (
     <Box className="home-page">
-      
       <Box component="header" className="home-intro">
-        <Typography className="home-eyebrow">WELCOME TO EVENTHUB</Typography>
-        <Typography variant="h1" className="home-title">
-          Your event, <span>your people.</span>
-        </Typography>
-        <Typography color="text.secondary" className="home-intro-description">
-          EventHub brings people planning celebrations together with the local
-          professionals who make them special. Join as a customer to plan an
-          event, or as a service provider to showcase your business and connect
-          with customers.
-        </Typography>
-        <Button
-          className="home-scroll-cue"
-          aria-label="Scroll down to explore EventHub features"
-          onClick={() =>
-            document.getElementById("home-discovery")?.scrollIntoView({
-              behavior: "smooth",
-              block: "start",
-            })
-          }
-          endIcon={<KeyboardArrowDownRoundedIcon aria-hidden="true" />}
-        >
-          Scroll to explore
-        </Button>
+        <Box className="home-intro-copy">
+          <Typography className="home-eyebrow">EVENTS, MADE EASIER</Typography>
+          <Typography variant="h1" className="home-title">
+            Bring people together. <span>We’ll help plan the rest.</span>
+          </Typography>
+          <Typography color="text.secondary" className="home-intro-description">
+            From office parties, conferences, and team events to weddings,
+            birthdays, and community gatherings, find the services and people
+            that make it happen.
+          </Typography>
+          <Stack className="home-intro-actions" direction={{ xs: "column", sm: "row" }} spacing={1.25}>
+            <Button variant="contained" color="secondary" onClick={() => setEventTypeDialogOpen(true)}>
+              Plan an event
+            </Button>
+            <Button variant="outlined" onClick={onBrowse}>
+              Explore event services
+            </Button>
+          </Stack>
+          <div className="home-event-type-chips" aria-label="Popular event types">
+            {["Office party", "Conference", "Team building", "Wedding", "Birthday", "Community event"].map((eventType) => (
+              <Chip
+                key={eventType}
+                label={eventType}
+                clickable
+                onClick={() => onStartPlanning(eventType)}
+              />
+            ))}
+          </div>
+        </Box>
+        <div className="home-intro-art" aria-hidden="true">
+          <div className="home-intro-orbit" />
+          <div className="home-intro-event-card">
+            <EventAvailableOutlinedIcon />
+            <span>MAKE IT HAPPEN</span>
+            <strong>People. Places. Moments.</strong>
+          </div>
+          <span className="home-intro-art-tag home-intro-art-tag-one">TEAM EVENTS</span>
+          <span className="home-intro-art-tag home-intro-art-tag-two">PERSONAL EVENTS</span>
+          <span className="home-intro-art-tag home-intro-art-tag-three">COMMUNITY</span>
+        </div>
       </Box>
 
       <CelebrationImageStrip />
@@ -182,7 +199,7 @@ export default function HomePage({
           <EventAvailableOutlinedIcon color="primary" fontSize="large" />
           <Box sx={{ flex: 1 }}>
             <Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>
-              Planning a wedding, birthday, or special gathering?
+              Planning an office party, conference, wedding, or birthday?
             </Typography>
             <Typography color="text.secondary">
               Keep event details, provider replies, your shortlist, and notes
@@ -199,7 +216,7 @@ export default function HomePage({
             <Box>
               <Typography className="home-eyebrow">FIND YOUR EVENT TEAM</Typography>
               <Typography variant="h4" component="h2" sx={{ fontWeight: 700 }}>
-                Services for every celebration
+                Services for every kind of event
               </Typography>
             </Box>
             <Button endIcon={<TravelExploreOutlinedIcon />} onClick={onBrowse}>
@@ -231,10 +248,10 @@ export default function HomePage({
           <Box>
             <Typography className="home-eyebrow">YOUR EVENT, ALL IN ONE PLANNER</Typography>
             <Typography variant="h4" component="h2" sx={{ fontWeight: 700 }}>
-              Search to event status, in one place
+              From first idea to event day, in one place
             </Typography>
             <Typography color="text.secondary">
-              Find the right people for the right work and budget, then keep planning, quotes, and replies together.
+              Bring your event details, service providers, quotes, and conversations together as your plans take shape.
             </Typography>
           </Box>
         </Box>
@@ -356,7 +373,7 @@ export default function HomePage({
             <TextField
               fullWidth
               label="Search events"
-              placeholder="Try wedding, birthday, or a family celebration"
+              placeholder="Try office party, conference, wedding, or birthday"
               value={eventSearch}
               onChange={(event) => {
                 setEventSearch(event.target.value);

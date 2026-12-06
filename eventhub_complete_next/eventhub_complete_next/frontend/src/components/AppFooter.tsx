@@ -20,7 +20,7 @@ export default function AppFooter({ onPage }: AppFooterProps) {
             EventHub
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Discover event services and organize your planning.
+            Find event services and bring every kind of gathering together.
           </Typography>
         </Box>
         <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap" }}>

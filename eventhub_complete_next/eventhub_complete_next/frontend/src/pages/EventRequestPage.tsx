@@ -228,6 +228,13 @@ const functionSuggestions: Record<string, string[]> = {
 };
 
 const eventSuggestionAliases: Record<string, string> = {
+  "Office party": "Corporate event",
+  "Corporate party": "Corporate event",
+  Conference: "Corporate event",
+  "Team building": "Corporate event",
+  "Product launch": "Corporate event",
+  "Networking event": "Corporate event",
+  "Client appreciation": "Corporate event",
   "Diwali celebration": "Festival celebration",
   "Office Diwali celebration": "Festival celebration",
   "Holi celebration": "Festival celebration",
@@ -1058,7 +1065,7 @@ export default function EventRequestPage({
 
   if (eventId) {
     return (
-      <Box component="main" className={`event-planning-page${editForm?.event_type === "Wedding" ? " event-planning-wedding-theme" : ""}`}>
+      <Box component="main" className="event-planning-page">
         <Box className="event-planning-hero">
           <Stack spacing={1} className="event-planning-hero-copy">
             <Typography variant="overline" className="event-planning-eyebrow">YOUR EVENT PLAN</Typography>
@@ -1173,7 +1180,7 @@ export default function EventRequestPage({
   }
 
   return (
-    <Box component="main" className={`event-planning-page${eventType === "Wedding" ? " event-planning-wedding-theme" : ""}`}>
+    <Box component="main" className="event-planning-page">
       <Box className="event-planning-hero">
         <Stack spacing={1} className="event-planning-hero-copy">
           <Typography variant="overline" className="event-planning-eyebrow">LET'S CELEBRATE SOMETHING SPECIAL</Typography>
@@ -1672,10 +1679,10 @@ export default function EventRequestPage({
                       p: 1.5,
                       borderRadius: 2.5,
                       cursor: "pointer",
-                      borderColor: selectedProviders.includes(provider.id) ? "#9b315a" : "#f0dfd5",
-                      backgroundColor: selectedProviders.includes(provider.id) ? "#fff0f3" : "#fffdf9",
+                      borderColor: selectedProviders.includes(provider.id) ? "#137c82" : "#dfe6ea",
+                      backgroundColor: selectedProviders.includes(provider.id) ? "#e8f4f2" : "#ffffff",
                       transition: "border-color .2s ease, background-color .2s ease, transform .2s ease",
-                      "&:hover": { borderColor: "#c78935", backgroundColor: "#fff8ef", transform: "translateY(-2px)" },
+                      "&:hover": { borderColor: "#8fc5c2", backgroundColor: "#f6fbfa", transform: "translateY(-2px)", boxShadow: "0 8px 22px #137c8218" },
                     }}
                   >
                     <Box sx={{ display: "flex", alignItems: "flex-start" }}>

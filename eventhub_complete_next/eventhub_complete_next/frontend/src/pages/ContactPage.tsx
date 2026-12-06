@@ -38,9 +38,9 @@ export default function ContactPage() {
               gap: 2,
               flexDirection: { xs: "column", sm: "row" },
               p: { xs: 2.5, sm: 3 },
-              border: "1px solid #e7e1d7",
+              border: "1px solid #dfe6ea",
               borderRadius: 3,
-              bgcolor: "#fffdf9",
+              bgcolor: "#ffffff",
             }}
           >
             <Box>
@@ -57,10 +57,10 @@ export default function ContactPage() {
               sx={{
                 alignSelf: { xs: "stretch", sm: "center" },
                 borderRadius: 2,
-                bgcolor: "#29251f",
+                bgcolor: "#137c82",
                 textTransform: "none",
                 fontWeight: 700,
-                "&:hover": { bgcolor: "#514333" },
+                "&:hover": { bgcolor: "#105d66" },
               }}
             >
               Call {contact.name.split(" ")[0]}
@@ -75,9 +75,9 @@ export default function ContactPage() {
           gap: 2,
           mt: 2,
           p: { xs: 2.5, sm: 3 },
-          border: "1px solid #e7e1d7",
+          border: "1px solid #dfe6ea",
           borderRadius: 3,
-          bgcolor: "#fffdf9",
+          bgcolor: "#ffffff",
         }}
       >
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5 }}>

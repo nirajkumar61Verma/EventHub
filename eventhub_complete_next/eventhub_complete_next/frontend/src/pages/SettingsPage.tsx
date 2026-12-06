@@ -143,9 +143,9 @@ export default function SettingsPage({
 
   return (
     <Box className="settings-layout" sx={{ maxWidth: 1240, mx: "auto", px: { xs: 2, sm: 3 }, py: 4 }}>
-      {sidebarOpen && <Paper component="aside" elevation={0} className="settings-sidebar" sx={{ p: 2.5, border: "1px solid #e7e1d7", borderRadius: 3 }}>
+      {sidebarOpen && <Paper component="aside" elevation={0} className="settings-sidebar" sx={{ p: 2.5, border: "1px solid #dfe6ea", borderRadius: 3 }}>
         <Stack spacing={1} sx={{ mb: 2 }}>
-          <Typography variant="overline" sx={{ color: "#987044", letterSpacing: 2 }}>ACCOUNT</Typography>
+          <Typography variant="overline" sx={{ color: "#137c82", letterSpacing: 2 }}>ACCOUNT</Typography>
           <Typography variant="h5" sx={{ fontFamily: "Georgia, serif", fontWeight: 700 }}>Settings</Typography>
         </Stack>
         <Stack component="nav" aria-label="Settings sections" spacing={0.75} sx={{ mb: 3 }}>
@@ -155,7 +155,7 @@ export default function SettingsPage({
             ["notifications", "Notifications"],
           ].map(([value, label]) => (
             <Button key={value} onClick={() => setTab(value)} aria-current={tab === value ? "page" : undefined}
-              sx={{ justifyContent: "flex-start", borderRadius: 2, textTransform: "none", color: tab === value ? "#fff" : "#29251f", bgcolor: tab === value ? "#29251f" : "transparent", "&:hover": { bgcolor: tab === value ? "#29251f" : "#f4f0e9" } }}>
+              sx={{ justifyContent: "flex-start", borderRadius: 2, textTransform: "none", color: tab === value ? "#fff" : "#172d3d", bgcolor: tab === value ? "#137c82" : "transparent", "&:hover": { bgcolor: tab === value ? "#105d66" : "#e8f4f2" } }}>
               {label}
             </Button>
           ))}
@@ -174,7 +174,7 @@ export default function SettingsPage({
             <MenuIcon/>
           </IconButton>
           <Stack spacing={0.5}>
-            <Typography variant="overline" sx={{ color: "#987044", letterSpacing: 2 }}>EVENTHUB</Typography>
+            <Typography variant="overline" sx={{ color: "#137c82", letterSpacing: 2 }}>EVENTHUB</Typography>
             <Typography variant="h3" sx={{ fontFamily: "Georgia, serif", fontWeight: 700 }}>{tabTitle}</Typography>
             <Typography color="text.secondary">Manage your account details, security, and notification preferences.</Typography>
           </Stack>
@@ -182,7 +182,7 @@ export default function SettingsPage({
 
       {tab === "account" && (
         <>
-          <Paper elevation={0} sx={{ p: 3, mb: 2, border: "1px solid #e7e1d7", borderRadius: 3 }}>
+          <Paper elevation={0} sx={{ p: 3, mb: 2, border: "1px solid #dfe6ea", borderRadius: 3 }}>
             <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>Account overview</Typography>
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
               <Typography><strong>Name:</strong> {user?.name || user?.full_name || "Not set"}</Typography>
@@ -199,7 +199,7 @@ export default function SettingsPage({
       )}
 
       {tab === "security" && (
-        <Paper component="form" onSubmit={changePassword} elevation={0} sx={{ maxWidth: 650, p: { xs: 2.5, sm: 4 }, border: "1px solid #e7e1d7", borderRadius: 3 }}>
+        <Paper component="form" onSubmit={changePassword} elevation={0} sx={{ maxWidth: 650, p: { xs: 2.5, sm: 4 }, border: "1px solid #dfe6ea", borderRadius: 3 }}>
           <Stack spacing={2}>
             <Typography variant="h6" sx={{ fontWeight: 700 }}>Change password</Typography>
             <Typography color="text.secondary">Choose a new password with at least 8 characters.</Typography>
@@ -208,7 +208,7 @@ export default function SettingsPage({
             <TextField label="Confirm new password" type="password" autoComplete="new-password" required fullWidth slotProps={{ htmlInput: { minLength: 8, maxLength: 128 } }} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} sx={fieldSx} />
             {passwordError && <Alert severity="error">{passwordError}</Alert>}
             {passwordMessage && <Alert severity="success">{passwordMessage}</Alert>}
-            <Button type="submit" variant="contained" disabled={passwordSaving} sx={{ borderRadius: 2, bgcolor: "#29251f", textTransform: "none" }}>
+            <Button type="submit" variant="contained" disabled={passwordSaving} sx={{ borderRadius: 2, bgcolor: "#137c82", textTransform: "none", "&:hover": { bgcolor: "#105d66" } }}>
               {passwordSaving ? "Updating..." : "Update password"}
             </Button>
           </Stack>
@@ -216,7 +216,7 @@ export default function SettingsPage({
       )}
 
       {tab === "notifications" && (
-        <Paper component="form" onSubmit={savePreferences} elevation={0} sx={{ maxWidth: 720, p: { xs: 2.5, sm: 4 }, border: "1px solid #e7e1d7", borderRadius: 3 }}>
+        <Paper component="form" onSubmit={savePreferences} elevation={0} sx={{ maxWidth: 720, p: { xs: 2.5, sm: 4 }, border: "1px solid #dfe6ea", borderRadius: 3 }}>
           <Stack spacing={1}>
             <Typography variant="h6" sx={{ fontWeight: 700 }}>Notification preferences</Typography>
             <Typography color="text.secondary" sx={{ mb: 1 }}>
@@ -230,7 +230,7 @@ export default function SettingsPage({
               <Typography variant="caption" color="text.secondary">Last updated: {changedAt}</Typography>
               {preferencesError && <Alert severity="error">{preferencesError}</Alert>}
               {preferencesMessage && <Alert severity="success">{preferencesMessage}</Alert>}
-              <Button type="submit" variant="contained" disabled={preferencesSaving} sx={{ mt: 1, borderRadius: 2, bgcolor: "#29251f", textTransform: "none" }}>
+              <Button type="submit" variant="contained" disabled={preferencesSaving} sx={{ mt: 1, borderRadius: 2, bgcolor: "#137c82", textTransform: "none", "&:hover": { bgcolor: "#105d66" } }}>
                 {preferencesSaving ? "Saving..." : "Save notification preferences"}
               </Button>
             </>}

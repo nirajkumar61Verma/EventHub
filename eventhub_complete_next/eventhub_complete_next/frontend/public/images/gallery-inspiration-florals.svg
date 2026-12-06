@@ -2,21 +2,21 @@
   <title id="title">Illustration of a floral celebration table</title>
   <defs>
     <linearGradient id="bg" x2="1" y2="1">
-      <stop stop-color="#fff5f1"/>
-      <stop offset="1" stop-color="#f3dfe5"/>
+      <stop stop-color="#eef8f7"/>
+      <stop offset="1" stop-color="#e0efed"/>
     </linearGradient>
   </defs>
   <rect width="480" height="360" rx="26" fill="url(#bg)"/>
-  <circle cx="92" cy="68" r="44" fill="#fffdf9" opacity=".8"/>
-  <circle cx="386" cy="84" r="58" fill="#fffdf9" opacity=".55"/>
-  <path d="M54 270h372" stroke="#9b315a" stroke-linecap="round" stroke-width="8"/>
-  <path d="M100 270v52m280-52v52" stroke="#bd8064" stroke-linecap="round" stroke-width="9"/>
-  <path d="M122 238c26-20 54-22 82-8 29-34 74-37 108-10 29-17 58-12 84 13v13H122Z" fill="#d9a8b8"/>
-  <path d="M236 231c-9-45-24-75-49-91m53 91c15-46 36-72 66-89m-63 87c1-52 2-81 4-116" fill="none" stroke="#567453" stroke-linecap="round" stroke-width="8"/>
-  <g fill="#fffdf9" stroke="#d7a34d" stroke-width="4">
+  <circle cx="92" cy="68" r="44" fill="#ffffff" opacity=".8"/>
+  <circle cx="386" cy="84" r="58" fill="#ffffff" opacity=".55"/>
+  <path d="M54 270h372" stroke="#137c82" stroke-linecap="round" stroke-width="8"/>
+  <path d="M100 270v52m280-52v52" stroke="#e88a52" stroke-linecap="round" stroke-width="9"/>
+  <path d="M122 238c26-20 54-22 82-8 29-34 74-37 108-10 29-17 58-12 84 13v13H122Z" fill="#8fc5c2"/>
+  <path d="M236 231c-9-45-24-75-49-91m53 91c15-46 36-72 66-89m-63 87c1-52 2-81 4-116" fill="none" stroke="#315d5f" stroke-linecap="round" stroke-width="8"/>
+  <g fill="#fff" stroke="#e88a52" stroke-width="4">
     <circle cx="187" cy="137" r="17"/><circle cx="250" cy="110" r="18"/><circle cx="310" cy="138" r="18"/>
   </g>
-  <g fill="#d58aa2">
+  <g fill="#137c82">
     <circle cx="187" cy="137" r="6"/><circle cx="250" cy="110" r="6"/><circle cx="310" cy="138" r="6"/>
   </g>
   <path d="M150 232c-16-22-31-28-48-28m231 17c16-25 34-32 56-30" fill="none" stroke="#567453" stroke-linecap="round" stroke-width="7"/>

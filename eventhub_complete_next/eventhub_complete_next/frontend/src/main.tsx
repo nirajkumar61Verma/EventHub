@@ -6,23 +6,23 @@ import "./style.css";
 const theme = createTheme({
   palette: {
     mode: "light",
-    primary: { main: "#9b315a", dark: "#74213f", light: "#c15a7c" },
-    secondary: { main: "#c78935", dark: "#946020", light: "#e4b66c" },
-    background: { default: "#fff9f2", paper: "#fffdf9" },
-    text: { primary: "#38232d", secondary: "#74616a" },
-    success: { main: "#47775b" },
+    primary: { main: "#137c82", dark: "#105d66", light: "#55a9a7" },
+    secondary: { main: "#e88a52", dark: "#bd6536", light: "#f4b27c" },
+    background: { default: "#f4f6f7", paper: "#ffffff" },
+    text: { primary: "#172d3d", secondary: "#5e6d79" },
+    success: { main: "#367a62" },
   },
   typography: {
     fontFamily: '"Inter", "Segoe UI", Arial, sans-serif',
-    h1: { fontFamily: 'Georgia, "Times New Roman", serif' },
-    h2: { fontFamily: 'Georgia, "Times New Roman", serif' },
-    h3: { fontFamily: 'Georgia, "Times New Roman", serif' },
-    h4: { fontFamily: 'Georgia, "Times New Roman", serif' },
-    h5: { fontFamily: 'Georgia, "Times New Roman", serif' },
-    h6: { fontFamily: 'Georgia, "Times New Roman", serif' },
+    h1: { fontFamily: '"Inter", "Segoe UI", Arial, sans-serif', fontWeight: 750 },
+    h2: { fontFamily: '"Inter", "Segoe UI", Arial, sans-serif', fontWeight: 750 },
+    h3: { fontFamily: '"Inter", "Segoe UI", Arial, sans-serif', fontWeight: 750 },
+    h4: { fontFamily: '"Inter", "Segoe UI", Arial, sans-serif', fontWeight: 750 },
+    h5: { fontFamily: '"Inter", "Segoe UI", Arial, sans-serif', fontWeight: 700 },
+    h6: { fontFamily: '"Inter", "Segoe UI", Arial, sans-serif', fontWeight: 700 },
     button: { fontWeight: 700, textTransform: "none" },
   },
-  shape: { borderRadius: 14 },
+  shape: { borderRadius: 12 },
   components: {
     MuiButton: {
       styleOverrides: {

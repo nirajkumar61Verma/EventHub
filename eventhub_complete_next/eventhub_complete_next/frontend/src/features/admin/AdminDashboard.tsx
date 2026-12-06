@@ -223,8 +223,17 @@ export default function AdminDashboard() {
       </header>
       {loadError && <p role="alert" className="error">{loadError}</p>}
       {newSupportNotice && (
-        <div className="admin-new-message" role="status">
+        <div className="admin-new-message" role="alert" aria-live="assertive">
           <span>{newSupportNotice}</span>
+          <button
+            onClick={() => {
+              setTab("support");
+              setUnreadSupportCount(0);
+              setNewSupportNotice("");
+            }}
+          >
+            Open support inbox
+          </button>
           <button onClick={() => setNewSupportNotice("")} aria-label="Dismiss new message notice">Dismiss</button>
         </div>
       )}
@@ -516,15 +525,16 @@ export default function AdminDashboard() {
                 <div className="card" key={entry.id}>
                   <b>
                     {entry.sender_role === "ADMIN" ? "EventHub support" : entry.customer_name}
-                    {entry.sender_role !== "ADMIN" && ` · ${entry.customer_phone || "No phone"}`}
+                    {entry.sender_role !== "ADMIN" && ` · ${entry.customer_phone || (entry.guest_session_hash ? "Guest session" : "No phone")}`}
                   </b>
                   <p>{entry.provider_name}</p>
                   <p style={{ whiteSpace: "pre-wrap" }}>{entry.message}</p>
                   <small>{new Date(entry.created_at).toLocaleString()}</small>
                   {entry.sender_role !== "ADMIN" && (
                     <SupportReply
-                      customerId={entry.customer_id}
+                      customerId={entry.customer_id ?? undefined}
                       providerId={entry.provider_id}
+                      guestSessionHash={entry.guest_session_hash ?? undefined}
                       onDone={load}
                     />
                   )}
@@ -556,10 +566,12 @@ function formatAdminDate(value?: string) {
 function SupportReply({
   customerId,
   providerId,
+  guestSessionHash,
   onDone,
 }: {
-  customerId: number;
+  customerId?: number;
   providerId: number | null;
+  guestSessionHash?: string;
   onDone: () => Promise<void>;
 }) {
   const [reply, setReply] = useState("");
@@ -568,12 +580,23 @@ function SupportReply({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const message = reply.trim();
+    if (!message) {
+      setError("Enter a reply before sending.");
+      return;
+    }
     setSending(true);
     setError("");
     try {
-      await api(`/admin/support/messages/${customerId}/reply`, {
+      const endpoint = guestSessionHash
+        ? `/admin/support/guest-messages/${guestSessionHash}/reply`
+        : customerId
+          ? `/admin/support/messages/${customerId}/reply`
+          : "";
+      if (!endpoint) throw new Error("Unable to identify this support conversation.");
+      await api(endpoint, {
         method: "POST",
-        body: JSON.stringify({ message: reply, provider_id: providerId }),
+        body: JSON.stringify({ message, provider_id: providerId }),
       });
       setReply("");
       await onDone();
@@ -585,16 +608,22 @@ function SupportReply({
   }
 
   return (
-    <form className="inline" onSubmit={submit}>
+    <form className="inline admin-support-reply" onSubmit={submit}>
       <input
         aria-label="Reply to customer"
         placeholder="Write a support reply"
         value={reply}
-        onChange={(event) => setReply(event.target.value)}
+        onChange={(event) => {
+          setReply(event.target.value);
+          if (error) setError("");
+        }}
         maxLength={2000}
-        required
       />
-      <button type="submit" disabled={sending}>
+      <button
+        className="admin-support-reply-button"
+        type="submit"
+        disabled={sending || !reply.trim()}
+      >
         {sending ? "Sending…" : "Reply"}
       </button>
       {error && <span role="alert" className="error">{error}</span>}

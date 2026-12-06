@@ -1,20 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" role="img" aria-labelledby="title">
-  <title id="title">Illustration of a festive celebration cake</title>
+  <title id="title">Illustration of a shared meal at an event</title>
   <defs>
     <linearGradient id="bg" x2="1" y2="1">
-      <stop stop-color="#f9e9dc"/>
-      <stop offset="1" stop-color="#f7e4ea"/>
+      <stop stop-color="#edf8f6"/>
+      <stop offset="1" stop-color="#fff1e4"/>
     </linearGradient>
   </defs>
   <rect width="480" height="360" rx="26" fill="url(#bg)"/>
-  <circle cx="92" cy="87" r="5" fill="#c78935"/><circle cx="385" cy="70" r="7" fill="#9b315a"/>
-  <circle cx="420" cy="154" r="5" fill="#c78935"/><circle cx="64" cy="180" r="7" fill="#9b315a"/>
-  <path d="M111 272h258" stroke="#9b315a" stroke-linecap="round" stroke-width="8"/>
-  <path d="M145 226h190v45H145z" fill="#fffdf9" stroke="#d9a8b8" stroke-width="5"/>
-  <path d="M174 174h132v52H174z" fill="#fffdf9" stroke="#d9a8b8" stroke-width="5"/>
-  <path d="M211 134h58v40h-58z" fill="#fffdf9" stroke="#d9a8b8" stroke-width="5"/>
-  <path d="M146 241c15 14 28-14 43 0s28-14 43 0 28-14 43 0 28-14 43 0 16-10 17-11" fill="none" stroke="#c78935" stroke-linecap="round" stroke-width="6"/>
-  <path d="M240 110c-13-16-4-29 0-35 5 10 16 19 0 35Z" fill="#d7a34d"/>
-  <path d="M239 111v22" stroke="#9b315a" stroke-linecap="round" stroke-width="4"/>
-  <g fill="#d58aa2"><circle cx="192" cy="198" r="6"/><circle cx="288" cy="198" r="6"/><circle cx="164" cy="248" r="6"/><circle cx="316" cy="248" r="6"/></g>
+  <circle cx="92" cy="68" r="44" fill="#fff" opacity=".8"/>
+  <circle cx="386" cy="84" r="58" fill="#fff" opacity=".55"/>
+  <path d="M56 96h368" stroke="#e88a52" stroke-linecap="round" stroke-width="5"/>
+  <path d="m96 98 18 42m68-42-10 42m76-42v42m76-42 10 42m68-42-18 42" stroke="#137c82" stroke-width="3"/>
+  <g fill="#ffb77f">
+    <circle cx="114" cy="143" r="8"/><circle cx="172" cy="143" r="8"/>
+    <circle cx="240" cy="143" r="8"/><circle cx="308" cy="143" r="8"/>
+    <circle cx="366" cy="143" r="8"/>
+  </g>
+  <path d="M64 254h352" stroke="#137c82" stroke-linecap="round" stroke-width="9"/>
+  <path d="M100 256v54m280-54v54" stroke="#244659" stroke-linecap="round" stroke-width="9"/>
+  <path d="M104 226c24-22 49-22 73 0m22-12c25-26 52-26 78 0m20 12c24-22 49-22 73 0" fill="none" stroke="#e88a52" stroke-linecap="round" stroke-width="8"/>
+  <path d="M129 215v-23m31 23v-23m65 8v-24m33 24v-24m63 39v-23m31 23v-23" stroke="#137c82" stroke-linecap="round" stroke-width="6"/>
+  <path d="M190 252c6-29 22-44 50-44s44 15 50 44" fill="#fff" stroke="#137c82" stroke-width="5"/>
+  <path d="M205 236h70" stroke="#e88a52" stroke-linecap="round" stroke-width="5"/>
+  <path d="m240 55 6 14 15 1-12 9 4 15-13-9-13 9 4-15-12-9 15-1Z" fill="#e88a52"/>
 </svg>

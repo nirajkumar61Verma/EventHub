@@ -137,6 +137,11 @@ function ProviderCardGallery({
 
 type ProviderMarketplaceProps = {
   user: any;
+  selectedLocation: {
+    pincode: string;
+    city: string;
+    state: string;
+  };
   initialQuery?: string;
   initialService?: string;
   onOpen: (id: number) => void;
@@ -146,6 +151,7 @@ type ProviderMarketplaceProps = {
 
 export default function ProviderMarketplace({
   user,
+  selectedLocation,
   initialQuery = "",
   initialService = "",
   onOpen,
@@ -156,8 +162,10 @@ export default function ProviderMarketplace({
   const [shortlisted, setShortlisted] = useState<number[]>([]);
   const [query, setQuery] = useState(initialQuery);
   const [service, setService] = useState(initialService);
-  const [state, setState] = useState("");
-  const [city, setCity] = useState("");
+  const [locationFilterEnabled, setLocationFilterEnabled] = useState(true);
+  const [state, setState] = useState(selectedLocation.state);
+  const [city, setCity] = useState(selectedLocation.city);
+  const [pincode, setPincode] = useState(selectedLocation.pincode);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [shortlistError, setShortlistError] = useState("");
@@ -178,8 +186,14 @@ export default function ProviderMarketplace({
     setLoading(true);
     setError("");
     const location = new URLSearchParams();
-    if (state) {
+    if (locationFilterEnabled && state) {
       location.set("state", state);
+    }
+    if (locationFilterEnabled && city) {
+      location.set("city", city);
+    }
+    if (locationFilterEnabled && /^[1-9][0-9]{5}$/.test(pincode)) {
+      location.set("pincode", pincode);
     }
     const queryString = location.toString();
     api(queryString ? `/providers?${queryString}` : "/providers")
@@ -195,7 +209,7 @@ export default function ProviderMarketplace({
     return () => {
       active = false;
     };
-  }, [state]);
+  }, [city, locationFilterEnabled, pincode, state]);
 
   useEffect(() => {
     if (["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role)) {
@@ -263,6 +277,7 @@ export default function ProviderMarketplace({
         addCityLocation(area.city, area.state),
       );
   });
+  addCityLocation(selectedLocation.city, selectedLocation.state);
   if (state) {
     (indiaLocations[state] || []).forEach((cityName) =>
       addCityLocation(cityName, state),
@@ -272,19 +287,22 @@ export default function ProviderMarketplace({
     first.city.localeCompare(second.city) || first.state.localeCompare(second.state),
   );
   const normalizedQuery = query.trim().toLowerCase();
-  const locationDescription = state && city
-    ? ""
-    : state
-      ? `Showing providers serving ${state}, India. Choose a city below to narrow results.`
-      : "No location selected; providers from all locations are included.";
+  const locationDescription = !locationFilterEnabled
+    ? "Showing service providers across all locations."
+    : city && state
+      ? `Showing providers serving ${city}, ${state}${/^[1-9][0-9]{5}$/.test(pincode) ? ` · PIN ${pincode}` : ""}.`
+      : state
+        ? `Showing providers serving ${state}, India. Choose a city below to narrow results.`
+        : "Choose a location to find nearby service providers.";
   const filtered = rowsForLocation.filter((provider) => {
     const type = provider.provider_type || provider.category || "";
     const offerings = provider.offerings || [];
-    const hasLocationMatch = !state || (provider.service_areas || []).some(
-      (area: { enabled: boolean; city: string; state: string }) =>
+    const hasLocationMatch = !locationFilterEnabled || (!state && !city && !/^[1-9][0-9]{5}$/.test(pincode)) || (provider.service_areas || []).some(
+      (area: { enabled: boolean; city: string; state: string; pincode: string }) =>
         area.enabled
-        && area.state === state
-        && (!city || sameCity(area.city, city)),
+        && (!state || area.state === state)
+        && (!city || sameCity(area.city, city))
+        && (!/^[1-9][0-9]{5}$/.test(pincode) || area.pincode === pincode),
     );
     const matchesService = !service || type === service || offerings.some(
       (offering: { category: string }) => offering.category === service,
@@ -307,8 +325,10 @@ export default function ProviderMarketplace({
   function clearFilters() {
     setQuery("");
     setService("");
-    setState("");
-    setCity("");
+    setLocationFilterEnabled(true);
+    setState(selectedLocation.state);
+    setCity(selectedLocation.city);
+    setPincode(selectedLocation.pincode);
   }
 
   return (
@@ -316,10 +336,10 @@ export default function ProviderMarketplace({
       <section className="provider-marketplace-hero">
         <div className="marketplace-hero-copy">
           <p className="eyebrow">THE CELEBRATION STARTS HERE</p>
-          <h1>Find the right team for your celebration.</h1>
+          <h1>Find the right team for any event.</h1>
           <p>
-            Filter by service, state, and city to find event professionals who
-            serve your area.
+            From office parties and conferences to weddings and community
+            gatherings, find event professionals by service and location.
           </p>
           {locationDescription && (
             <p className="provider-location-context">{locationDescription}</p>
@@ -335,9 +355,17 @@ export default function ProviderMarketplace({
           <div className="provider-filter-heading">
             <strong>Refine your search</strong>
             <p className="provider-filter-hint">
-              Choose a state to browse its cities. Results show providers with
-              confirmed service coverage.
+              Start with your saved location, or turn off location filtering to
+              browse every provider.
             </p>
+            <label className="provider-location-filter-toggle">
+              <input
+                type="checkbox"
+                checked={locationFilterEnabled}
+                onChange={(event) => setLocationFilterEnabled(event.target.checked)}
+              />
+              Use location filter
+            </label>
           </div>
           <label className="provider-filter-field provider-filter-search">
             <span>Search</span>
@@ -370,9 +398,11 @@ export default function ProviderMarketplace({
             <select
               aria-label="Filter by state or union territory"
               value={state}
+              disabled={!locationFilterEnabled}
               onChange={(event) => {
                 setState(event.target.value);
                 setCity("");
+                setPincode("");
               }}
               className="provider-filter-select"
             >
@@ -389,13 +419,14 @@ export default function ProviderMarketplace({
             <select
               aria-label="Filter by city, state, and country"
               value={city ? `${city.toLowerCase()}|${state.toLowerCase()}` : ""}
+              disabled={!locationFilterEnabled || availableCities.length === 0}
               onChange={(event) => {
                 const location = cityLocations.get(event.target.value);
                 setCity(location?.city || "");
                 if (location) setState(location.state);
+                setPincode("");
               }}
               className="provider-filter-select"
-              disabled={availableCities.length === 0}
             >
               <option value="">All cities</option>
               {availableCities
@@ -407,7 +438,25 @@ export default function ProviderMarketplace({
                 ))}
             </select>
           </label>
-          {(query || service || state || city) && (
+          <label className="provider-filter-field">
+            <span>PIN code</span>
+            <input
+              aria-label="Filter by PIN code"
+              inputMode="numeric"
+              autoComplete="postal-code"
+              maxLength={6}
+              placeholder="6-digit PIN"
+              value={pincode}
+              disabled={!locationFilterEnabled}
+              aria-invalid={Boolean(pincode && !/^[1-9][0-9]{5}$/.test(pincode))}
+              onChange={(event) => setPincode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              className="provider-filter-select"
+            />
+            {pincode && !/^[1-9][0-9]{5}$/.test(pincode) && (
+              <span className="provider-filter-hint">Enter all 6 digits to filter by PIN.</span>
+            )}
+          </label>
+          {(query || service || state !== selectedLocation.state || city !== selectedLocation.city || pincode !== selectedLocation.pincode || !locationFilterEnabled) && (
             <button
               type="button"
               className="provider-clear-filters"

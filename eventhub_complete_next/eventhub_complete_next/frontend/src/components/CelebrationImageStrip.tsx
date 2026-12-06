@@ -3,23 +3,23 @@ import ImageLightboxTile from "./ImageLightboxTile";
 const inspirationImages = [
   {
     src: "/images/gallery-inspiration-florals.svg",
-    alt: "Illustrated floral styling for a celebration table",
-    label: "Floral details",
+    alt: "Illustrated styled table for a gathering",
+    label: "Decor & atmosphere",
   },
   {
     src: "/images/gallery-inspiration-stage.svg",
-    alt: "Illustrated decorated celebration stage",
-    label: "Event styling",
+    alt: "Illustrated stage setup for an event",
+    label: "Stages & presentations",
   },
   {
     src: "/images/gallery-inspiration-celebration.svg",
-    alt: "Illustrated celebration cake and details",
-    label: "Special moments",
+    alt: "Illustrated shared meal for an event",
+    label: "Food & gathering",
   },
 ];
 
 export default function CelebrationImageStrip({
-  label = "Celebration inspiration",
+  label = "Event inspiration",
 }: {
   label?: string;
 }) {

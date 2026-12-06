@@ -195,21 +195,21 @@ export default function AppNavigation({
                         mt: 1,
                         px: 1.25,
                         py: 0.75,
-                        border: "1px solid #f0dfd5",
+                        border: "1px solid #dfe6ea",
                         borderRadius: 1.5,
-                        bgcolor: "#fffaf5",
+                        bgcolor: "#ffffff",
                       }}
                     >
                       <Typography
                         component="span"
-                        sx={{ display: "block", color: "#74616a", fontSize: 10 }}
+                        sx={{ display: "block", color: "#5e6d79", fontSize: 10 }}
                       >
                         YOUR REFERRAL CODE
                       </Typography>
                       <Typography
                         component="strong"
                         sx={{
-                          color: "#9b315a",
+                          color: "#137c82",
                           fontFamily: "monospace",
                           fontSize: 14,
                           letterSpacing: 1,

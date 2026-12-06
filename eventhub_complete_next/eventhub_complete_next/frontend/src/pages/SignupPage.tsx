@@ -39,6 +39,10 @@ import { otherServiceCategory, serviceCategories } from "../serviceCategories";
 import ServiceAreaEditor, {
   type ServiceArea,
 } from "../components/ServiceAreaEditor";
+import GoogleSignInButton from "../components/GoogleSignInButton";
+import PlatformTermsDialog, {
+  PLATFORM_TERMS_VERSION,
+} from "../components/PlatformTermsDialog";
 
 export type SignupValues = {
   full_name: string;
@@ -67,11 +71,14 @@ export type SignupValues = {
   years_experience: number;
   referral_source: string;
   referral_code: string;
+  terms_accepted: boolean;
+  terms_version: string;
 };
 
 type SignupPageProps = {
   initialRole?: SignupValues["role"];
   onSignup: (values: SignupValues) => Promise<void>;
+  onGoogleLogin: (credential: string, termsAccepted: boolean) => Promise<void>;
   onLogin: () => void;
 };
 
@@ -102,6 +109,8 @@ const initialValues: SignupValues = {
   years_experience: 1,
   referral_source: "",
   referral_code: "",
+  terms_accepted: false,
+  terms_version: "",
 };
 
 const referralSources = [
@@ -124,6 +133,7 @@ const fieldSx = {
 export default function SignupPage({
   initialRole = "CUSTOMER",
   onSignup,
+  onGoogleLogin,
   onLogin,
 }: SignupPageProps) {
   const [values, setValues] = useState<SignupValues>(() => ({
@@ -140,6 +150,9 @@ export default function SignupPage({
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const isProvider = values.role === "PROVIDER";
   const cities = values.state ? indiaLocations[values.state] ?? [] : [];
 
@@ -180,6 +193,10 @@ export default function SignupPage({
       setError("Passwords do not match.");
       return;
     }
+    if (!termsAccepted) {
+      setError("Review and accept the Terms and Platform Disclaimer to create an account.");
+      return;
+    }
     if (isProvider && !values.service_areas.some((area) => area.enabled)) {
       setError("Add at least one active service location.");
       return;
@@ -187,11 +204,31 @@ export default function SignupPage({
 
     setSubmitting(true);
     try {
-      await onSignup(values);
+      await onSignup({
+        ...values,
+        terms_accepted: true,
+        terms_version: PLATFORM_TERMS_VERSION,
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create your account.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function submitGoogleCredential(credential: string) {
+    setError("");
+    setGoogleLoading(true);
+    try {
+      await onGoogleLogin(credential, termsAccepted);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to sign up with Google.",
+      );
+    } finally {
+      setGoogleLoading(false);
     }
   }
 
@@ -202,7 +239,7 @@ export default function SignupPage({
         px: { xs: 2, sm: 3 },
         py: { xs: 3, md: 6 },
         background:
-          "radial-gradient(circle at 8% 8%, #efe2ce 0, transparent 34%), #f7f4ee",
+          "radial-gradient(circle at 8% 8%, #e1f1f0 0, transparent 34%), #f4f6f7",
       }}
     >
       <Box
@@ -225,7 +262,7 @@ export default function SignupPage({
             p: 5,
             color: "#fff",
             background:
-              "linear-gradient(155deg, rgba(38,35,31,.96), rgba(68,56,43,.92)), radial-gradient(circle at 85% 12%, #b7834b, transparent 50%)",
+              "radial-gradient(circle at 85% 12%, #286c78, transparent 50%), linear-gradient(155deg, #142c40, #1c4154)",
           }}
         >
           <Box>
@@ -237,7 +274,7 @@ export default function SignupPage({
             </Typography>
             <Typography
               variant="overline"
-              sx={{ color: "#dec7a6", letterSpacing: 2.5 }}
+              sx={{ color: "#91d5ce", letterSpacing: 2.5 }}
             >
               MAKE IT A DAY TO REMEMBER
             </Typography>
@@ -255,8 +292,9 @@ export default function SignupPage({
               Great events start with great people.
             </Typography>
             <Typography sx={{ color: "rgba(255,255,255,.72)", lineHeight: 1.8 }}>
-              Find trusted local professionals or bring your event business to a
-              community that is ready to celebrate.
+              Discover independent event professionals or bring your service
+              to a community looking for event support. Review provider details
+              and agree directly before booking.
             </Typography>
           </Box>
           <Typography variant="body2" sx={{ color: "rgba(255,255,255,.58)" }}>
@@ -268,7 +306,7 @@ export default function SignupPage({
           <Stack spacing={0.7} sx={{ mb: 3 }}>
             <Typography
               variant="overline"
-              sx={{ color: "#987044", letterSpacing: 2, fontWeight: 700 }}
+              sx={{ color: "#137c82", letterSpacing: 2, fontWeight: 700 }}
             >
               JOIN EVENTHUB
             </Typography>
@@ -277,7 +315,7 @@ export default function SignupPage({
               sx={{
                 fontFamily: "Georgia, serif",
                 fontWeight: 700,
-                color: "#25231f",
+                color: "#172d3d",
               }}
             >
               Create your account
@@ -289,6 +327,27 @@ export default function SignupPage({
 
           <Box component="form" onSubmit={submit}>
             <Stack spacing={2.1}>
+              {!isProvider ? (
+                <>
+                  <Divider>or sign up with Google</Divider>
+                  <GoogleSignInButton onCredential={submitGoogleCredential} />
+                  {googleLoading && (
+                    <Typography role="status" align="center" color="text.secondary">
+                      Signing in with Google...
+                    </Typography>
+                  )}
+                  <FormHelperText sx={{ textAlign: "center", mx: 0 }}>
+                    Google creates a customer account. Existing accounts with
+                    this Google email will be signed in.
+                  </FormHelperText>
+                </>
+              ) : (
+                <Alert severity="info">
+                  Google sign-up creates a customer account. Choose Customer
+                  below to continue with Google.
+                </Alert>
+              )}
+              {error && <Alert severity="error">{error}</Alert>}
               <FormControl>
                 <Typography variant="subtitle2" sx={{ mb: 0.7, fontWeight: 700 }}>
                   I want to join as
@@ -320,10 +379,10 @@ export default function SignupPage({
                         py: 0.5,
                         border: "1px solid",
                         borderColor:
-                          values.role === option.value ? "#8d673b" : "#e7e1d7",
+                          values.role === option.value ? "#137c82" : "#dfe6ea",
                         borderRadius: 2,
                         bgcolor:
-                          values.role === option.value ? "#fbf7f0" : "#fff",
+                          values.role === option.value ? "#e8f4f2" : "#fff",
                         "& .MuiFormControlLabel-label": {
                           fontSize: 14,
                           fontWeight: 600,
@@ -682,7 +741,7 @@ export default function SignupPage({
                   <Box>
                     <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700 }}>Business logo</Typography>
                     <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
-                      {values.logo_data && <Box component="img" src={values.logo_data} alt="Business logo preview" sx={{ width: 72, height: 72, objectFit: "cover", borderRadius: 2, border: "1px solid #e7e1d7" }} />}
+                      {values.logo_data && <Box component="img" src={values.logo_data} alt="Business logo preview" sx={{ width: 72, height: 72, objectFit: "cover", borderRadius: 2, border: "1px solid #dfe6ea" }} />}
                       <Button component="label" variant="outlined" sx={{ borderRadius: 2, textTransform: "none" }}>
                         {values.logo_data ? "Change logo" : "Upload logo"}
                         <input hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void uploadLogo(event.target.files?.[0]); event.target.value = ""; }} />
@@ -793,27 +852,80 @@ export default function SignupPage({
                 </>
               )}
 
-              {error && <Alert severity="error">{error}</Alert>}
+              <Box
+                sx={{
+                  p: 2,
+                  border: "1px solid #dfe6ea",
+                  borderRadius: 2,
+                  bgcolor: "#f8fbfb",
+                }}
+              >
+                <Stack spacing={1}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    Important: EventHub connects customers and independent event
+                    service providers.
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    EventHub is not a party to your booking or agreement, does
+                    not guarantee a user's identity or service, and does not
+                    handle payments or refunds. Customers and providers are
+                    responsible for checking details, agreeing terms directly,
+                    and resolving their own transactions and disputes. Legal
+                    responsibilities that cannot be excluded by law remain
+                    unaffected.
+                  </Typography>
+                  <Button
+                    type="button"
+                    onClick={() => setTermsOpen(true)}
+                    sx={{ alignSelf: "flex-start", minHeight: 34, px: 0 }}
+                  >
+                    Read the full Terms and Platform Disclaimer
+                  </Button>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        required
+                        checked={termsAccepted}
+                        onChange={(event) => setTermsAccepted(event.target.checked)}
+                        slotProps={{
+                          input: {
+                            "aria-label": "Accept the Terms and Platform Disclaimer",
+                          },
+                        }}
+                      />
+                    }
+                    label={
+                      <Typography variant="body2">
+                        I have read and agree to the Terms and Platform
+                        Disclaimer, including EventHub's role and the
+                        responsibilities described above.
+                      </Typography>
+                    }
+                    sx={{ alignItems: "flex-start", m: 0 }}
+                  />
+                </Stack>
+              </Box>
               <Button
                 type="submit"
                 variant="contained"
                 size="large"
-                disabled={submitting}
+                disabled={submitting || !termsAccepted}
                 endIcon={<ArrowForwardRounded />}
                 sx={{
                   minHeight: 52,
                   mt: 0.5,
                   borderRadius: 2,
-                  bgcolor: "#29251f",
+                  bgcolor: "#137c82",
                   textTransform: "none",
                   fontWeight: 700,
-                  "&:hover": { bgcolor: "#514333" },
+                  "&:hover": { bgcolor: "#105d66" },
                 }}
               >
                 {submitting ? "Creating account..." : "Create account"}
               </Button>
               <FormHelperText sx={{ textAlign: "center", mx: 0 }}>
-                By continuing, you agree to use EventHub responsibly.
+                Your acceptance is saved with the terms version and server
+                timestamp.
               </FormHelperText>
               <Typography variant="body2" align="center" color="text.secondary">
                 Already have an account?{" "}
@@ -824,7 +936,7 @@ export default function SignupPage({
                     minWidth: 0,
                     p: 0,
                     ml: 0.5,
-                    color: "#805b32",
+                    color: "#137c82",
                     textTransform: "none",
                     fontWeight: 700,
                     verticalAlign: "baseline",
@@ -837,6 +949,10 @@ export default function SignupPage({
           </Box>
         </Box>
       </Box>
+      <PlatformTermsDialog
+        open={termsOpen}
+        onClose={() => setTermsOpen(false)}
+      />
     </Box>
   );
 }
