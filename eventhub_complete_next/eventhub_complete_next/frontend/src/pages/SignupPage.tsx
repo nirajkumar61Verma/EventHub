@@ -321,7 +321,9 @@ export default function SignupPage({
               Create your account
             </Typography>
             <Typography color="text.secondary">
-              Sign up as a customer or event service provider.
+              {isProvider
+                ? "Create your provider account and share clear business details with event planners."
+                : "Sign up as a customer or event service provider."}
             </Typography>
           </Stack>
 
@@ -342,9 +344,13 @@ export default function SignupPage({
                   </FormHelperText>
                 </>
               ) : (
-                <Alert severity="info">
-                  Google sign-up creates a customer account. Choose Customer
-                  below to continue with Google.
+                <Alert severity="info" sx={{ alignItems: "flex-start" }}>
+                  <strong>For event service providers</strong>
+                  <br />
+                  Add a reliable phone number so EventHub can contact you.
+                  Clients will use your business name, service, description,
+                  and service locations to understand what you offer. New
+                  provider profiles are reviewed before appearing in search.
                 </Alert>
               )}
               {error && <Alert severity="error">{error}</Alert>}

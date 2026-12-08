@@ -112,7 +112,6 @@
 @media(max-width:700px){.information-page{padding:30px 5% 60px}.account-menu-toggle{padding:7px!important}}
 
 :root{--event-berry:#137c82;--event-berry-dark:#105d66;--event-gold:#e88a52;--event-ink:#172d3d;--event-muted:#5e6d79;--event-cream:#f4f6f7;--event-border:#dfe6ea;--event-soft:#e8f4f2;--event-soft-warm:#fff1e6}
-html{scroll-behavior:smooth}
 body{background:radial-gradient(ellipse at 8% 8%,#e1f1f0 0,transparent 29%),radial-gradient(ellipse at 93% 28%,#fcebdc 0,transparent 24%),var(--event-cream);color:var(--event-ink)}
 .app-nav{background:#ffffffed;border-bottom:1px solid var(--event-border);box-shadow:0 4px 24px #172d3d0a;backdrop-filter:blur(14px)}
 .app-nav .app-brand{color:var(--event-berry);font-size:29px;letter-spacing:-1px}

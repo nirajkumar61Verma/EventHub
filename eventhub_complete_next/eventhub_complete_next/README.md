@@ -7,6 +7,7 @@ Technical Requirement Brief: Admin verification and marketplace management.
 
 - Customer/provider authentication
 - Provider onboarding/profile
+- Shareable `/provider-signup` link opens directly to provider registration and collects client-facing business and service-area details
 - Provider business title, logo, and social profile links
 - Provider work-photo portfolio (up to 15 public profile images)
 - Built-in provider icon and sample gallery illustrations shown when providers have not uploaded their own images

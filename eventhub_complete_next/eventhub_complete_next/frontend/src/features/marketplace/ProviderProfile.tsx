@@ -91,7 +91,6 @@ export default function ProviderProfile({
   const [sendingSupportMessage, setSendingSupportMessage] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(isChatSoundEnabled);
   const [supportNotice, setSupportNotice] = useState("");
-  const supportMessagesRef = useRef<HTMLDivElement>(null);
   const lastSupportMessageIdRef = useRef(0);
   const initializedSupportRef = useRef(false);
   const [message, setMessage] = useState("");
@@ -179,13 +178,6 @@ export default function ProviderProfile({
     initializedSupportRef.current = false;
     lastSupportMessageIdRef.current = 0;
   }, [id]);
-
-  useEffect(() => {
-    if (isSupportChatOpen && supportMessagesRef.current) {
-      supportMessagesRef.current.scrollTop =
-        supportMessagesRef.current.scrollHeight;
-    }
-  }, [isSupportChatOpen, supportMessages]);
 
   function toggleSupportSound() {
     const enabled = !soundEnabled;
@@ -642,7 +634,7 @@ export default function ProviderProfile({
           </Button>
         </DialogTitle>
         <DialogContent dividers>
-          <Stack ref={supportMessagesRef} spacing={1.5} sx={{ minHeight: 180, maxHeight: 360, overflowY: "auto", py: 1 }}>
+          <Stack spacing={1.5} sx={{ minHeight: 180, maxHeight: 360, overflowY: "auto", py: 1 }}>
             {loadingSupportMessages && supportMessages.length === 0 && (
               <Typography color="text.secondary">Loading conversation…</Typography>
             )}

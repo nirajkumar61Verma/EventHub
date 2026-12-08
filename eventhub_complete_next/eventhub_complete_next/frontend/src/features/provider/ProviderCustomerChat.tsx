@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 
 type ProviderCustomerChatProps = {
@@ -17,13 +17,6 @@ export default function ProviderCustomerChat({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const historyRef = useRef<HTMLOListElement>(null);
-
-  useEffect(() => {
-    const history = historyRef.current;
-    if (history) history.scrollTop = history.scrollHeight;
-  }, [messages]);
-
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft.trim()) return;
@@ -53,7 +46,6 @@ export default function ProviderCustomerChat({
         </div>
       </div>
       <ol
-        ref={historyRef}
         className="provider-customer-chat-history"
         aria-live="polite"
       >

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 
 type CustomerProviderChatProps = {
@@ -17,8 +17,6 @@ export default function CustomerProviderChat({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const historyRef = useRef<HTMLOListElement>(null);
-
   const loadMessages = useCallback(async () => {
     const result = await api(`/support/messages?provider_id=${providerId}`);
     setMessages(result);
@@ -55,11 +53,6 @@ export default function CustomerProviderChat({
     };
   }, [providerId]);
 
-  useEffect(() => {
-    const history = historyRef.current;
-    if (history) history.scrollTop = history.scrollHeight;
-  }, [messages]);
-
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft.trim()) return;
@@ -89,7 +82,6 @@ export default function CustomerProviderChat({
         </div>
       </div>
       <ol
-        ref={historyRef}
         className="provider-customer-chat-history"
         aria-live="polite"
       >

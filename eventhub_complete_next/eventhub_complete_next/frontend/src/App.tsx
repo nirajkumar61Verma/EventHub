@@ -37,6 +37,7 @@ const DEFAULT_LOCATION: PostalLocation = {
 export default function App() {
   const publicGalleryMatch = window.location.pathname.match(/^\/gallery\/([^/]+)\/?$/);
   const publicGalleryId = publicGalleryMatch?.[1] || "";
+  const isProviderSignupLink = /^\/provider-signup\/?$/.test(window.location.pathname);
   const resetToken = new URLSearchParams(window.location.search).get("reset_token") || "";
   const isReferralSignup =
     new URLSearchParams(window.location.search).has("ref") &&
@@ -63,13 +64,17 @@ export default function App() {
     JSON.parse(localStorage.getItem("eh_user") || "null"),
   );
   const [googleProfileOpen, setGoogleProfileOpen] = useState(false);
-  const [signupRole, setSignupRole] = useState<SignupValues["role"]>("CUSTOMER");
+  const [signupRole, setSignupRole] = useState<SignupValues["role"]>(() =>
+    isProviderSignupLink ? "PROVIDER" : "CUSTOMER",
+  );
   const [initialEventType, setInitialEventType] = useState<string>();
   const [page, setPage] = useState(() =>
     publicGalleryId
       ? "public-event-gallery"
       : resetToken
         ? "password-reset"
+        : isProviderSignupLink
+          ? "signup"
         : isReferralSignup
           ? "signup"
           : "home",

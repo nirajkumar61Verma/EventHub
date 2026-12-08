@@ -58,7 +58,6 @@ export default function SupportChatWidget({
   const [unreadCount, setUnreadCount] = useState(0);
   const [notification, setNotification] = useState("");
   const [guestSession] = useState(getGuestSupportSession);
-  const messagesRef = useRef<HTMLDivElement>(null);
   const lastMessageIdRef = useRef(0);
   const initializedMessagesRef = useRef(false);
   const isCustomer = ["CUSTOMER", "CUSTOMER_PROVIDER"].includes(user?.role || "");
@@ -131,13 +130,6 @@ export default function SupportChatWidget({
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [open, isCustomer, user, loadMessages]);
-
-  useEffect(() => {
-    if (open && messagesRef.current) {
-      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
-      setUnreadCount(0);
-    }
-  }, [messages, open]);
 
   function toggleSound() {
     const enabled = !soundEnabled;
@@ -253,7 +245,7 @@ export default function SupportChatWidget({
                   {notification}
                 </Alert>
               )}
-              <Stack ref={messagesRef} spacing={1.5} sx={{ minHeight: 180, maxHeight: 360, overflowY: "auto", py: 1 }}>
+              <Stack spacing={1.5} sx={{ minHeight: 180, maxHeight: 360, overflowY: "auto", py: 1 }}>
                 {loading && messages.length === 0 && (
                   <Typography color="text.secondary">Loading conversation…</Typography>
                 )}

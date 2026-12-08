@@ -23,7 +23,6 @@ export default function AdminDashboard() {
   const [soundEnabled, setSoundEnabled] = useState(isChatSoundEnabled);
   const [unreadSupportCount, setUnreadSupportCount] = useState(0);
   const [newSupportNotice, setNewSupportNotice] = useState("");
-  const supportListRef = useRef<HTMLDivElement>(null);
   const lastSupportMessageIdRef = useRef(0);
   const initializedSupportRef = useRef(false);
   const tabRef = useRef(tab);
@@ -134,12 +133,6 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (tab === "support") setUnreadSupportCount(0);
   }, [tab]);
-
-  useEffect(() => {
-    if (tab === "support" && supportListRef.current) {
-      supportListRef.current.scrollTop = 0;
-    }
-  }, [supportMessages, tab]);
 
   function toggleSound() {
     const enabled = !soundEnabled;
@@ -520,7 +513,7 @@ export default function AdminDashboard() {
           {supportMessages.length === 0 ? (
             <div className="card">No customer support messages yet.</div>
           ) : (
-            <div className="list admin-support-list" ref={supportListRef}>
+            <div className="list admin-support-list">
               {[...supportMessages].reverse().map((entry) => (
                 <div className="card" key={entry.id}>
                   <b>
